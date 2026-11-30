@@ -3742,6 +3742,9 @@ qabul qilingan qaytarish. **Oy tugamagan bo'lsa TENG KUNLAR**
 butun o'tgan oy alohida ustunda — aks holda oy boshida har mijoz
 «tushgan» ko'rinardi. Doira dashboard bilan bir xil. Test «shu oy»
 ustunini mustaqil SQL bilan solishtiradi.
+Ustun nomlari OY NOMI bilan («Oktabr 1–30» · «Noyabr 1–30» · «Oktabr
+jami»; to'liq oyda faqat nomi) — «o'tgan oy / shu oy» qaysi oy ekanini
+aytmasdi.
 
 **★ KPI SAHIFASIDA HAM — TANLANGAN OY BO'YICHA** (zavod qarori,
 2026-11; `GET /api/sales/kpi/umumiy?mon=`, `/savdo-kpi.html`). Shu blok
