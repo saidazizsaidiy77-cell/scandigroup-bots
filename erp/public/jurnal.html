@@ -170,8 +170,9 @@ const deb = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
 //  API va uning testi joyida: `POST /api/units/:id/to-warehouse`.
 //
 //  Kerak bo'lsa (masalan V-018, 2026-11) bir martalik yoqiladi va ish
-//  tugagach yana o'chiriladi; tugma faqat BOSHLANMAGAN konverda chiziladi.
-const FIX_TO_WAREHOUSE = false;
+//  tugagach yana o'chiriladi. 2026-11 dan YOQIQ va ishlab chiqarishdagi
+//  HAR konverda chiziladi (zavod qarori; server ham faqat `production` ni oladi).
+const FIX_TO_WAREHOUSE = true;
 
 //  Tayyor mahsulot omborlari — o'sha tugma uchun (izoh: `toWarehouse`).
 let fgHouses = [];
@@ -455,7 +456,7 @@ function render(){
         ${canUndo && r.section && r.status !== 'shipped'
           ? `<button class="ic" onclick="undo(${r.id})"
                title="Oxirgi o'tkazishni qaytarish">↩</button>` : ''}
-        ${canFix && boshlanmagan(r) && fgHouses.length
+        ${canFix && r.status === 'production' && fgHouses.length
           ? `<button class="ic" onclick="toWarehouse(${r.id})"
                title="Omborga o'tkazish \u2014 xato kiritilgan bo'lsa">\u{1F3E0}</button>` : ''}
         ${canEdit ? `<button class="ic" onclick="edit(${r.id})" title="Tahrirlash">✎</button>` : ''}
