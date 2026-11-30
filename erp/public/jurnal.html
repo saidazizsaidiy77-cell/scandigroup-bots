@@ -168,7 +168,13 @@ const deb = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
 //
 //  Qaytarish uchun — shu qatorda `true`, boshqa hech narsaga tegilmaydi.
 //  API va uning testi joyida: `POST /api/units/:id/to-warehouse`.
-const FIX_TO_WAREHOUSE = false;
+//
+//  ★ QAYTA YOQILDI — FAQAT BOSHLANMAGAN KONVERDA (zavod qarori,
+//  2026-11). Omborda turgan mahsulot adashib ishlab chiqarishga
+//  kiritilib qolgan (V-018). Hech bir bo'limga kirmagan konverni
+//  omborga o'tkazish hech qanday harakat yozuvini buzmaydi; yo'lda
+//  yurgan konverda esa tugma chizilmaydi.
+const FIX_TO_WAREHOUSE = true;
 
 //  Tayyor mahsulot omborlari — o'sha tugma uchun (izoh: `toWarehouse`).
 let fgHouses = [];
@@ -452,7 +458,7 @@ function render(){
         ${canUndo && r.section && r.status !== 'shipped'
           ? `<button class="ic" onclick="undo(${r.id})"
                title="Oxirgi o'tkazishni qaytarish">↩</button>` : ''}
-        ${canFix && r.status === 'production' && fgHouses.length
+        ${canFix && boshlanmagan(r) && fgHouses.length
           ? `<button class="ic" onclick="toWarehouse(${r.id})"
                title="Omborga o'tkazish \u2014 xato kiritilgan bo'lsa">\u{1F3E0}</button>` : ''}
         ${canEdit ? `<button class="ic" onclick="edit(${r.id})" title="Tahrirlash">✎</button>` : ''}
