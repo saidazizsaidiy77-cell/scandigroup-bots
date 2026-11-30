@@ -3505,6 +3505,11 @@ qarori). Normativ narxda furnitura YO'Q — ikki marta sanalmaydi.
 Faqat administrator (`sales.fix`); avval tekshirib ko'rsatiladi,
 topilmagan material bo'lsa saqlanmaydi; bir marta — qayta kiritish rad
 etiladi; bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
+**Omborda bori ayiriladi, yetmagani ham tannarxga** (zavod qarori,
+2026-11): ombor minusga tushmaydi — har materialda qoldiqdan ko'p
+ayirilmaydi (oylar tartibida), qolgan qismi `opening` tomoni bilan
+(qoldiqqa tegmaydi) faqat tannarxga yoziladi; yetmaganlar tekshiruvda
+ro'yxat bo'lib chiqadi. Narx baribir omborning o'rtachasi.
 
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`

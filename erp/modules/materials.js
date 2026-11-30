@@ -1330,7 +1330,7 @@ router.post('/consume/:id/fix', need('materials.request', ...MANAGE),
 const QOLDA = `((m.from_kind = 'opening'   AND m.to_kind = 'warehouse')
              OR (m.from_kind = 'writeoff'  AND m.to_kind = 'warehouse')
              OR (m.from_kind = 'warehouse' AND m.to_kind = 'writeoff')
-             OR (m.from_kind = 'warehouse' AND m.to_kind = 'cogs'))`;
+             OR (m.from_kind IN ('warehouse', 'opening') AND m.to_kind = 'cogs'))`;
 
 // ───────────────────────────────────────── BEKOR QILISHNI QAYTARISH
 //
@@ -1590,6 +1590,32 @@ router.post('/furn/eski', need('sales.fix'),
       r.summa = r.price_usd == null ? null : Math.round(r.qty * r.price_usd * 100) / 100;
     }
     const narxsiz = [...new Set(rows.filter((r) => r.price_usd == null).map((r) => r.material))];
+    //  ★ OMBORDA BORI AYIRILADI, YETMAGANI HAM TANNARXGA (zavod qarori,
+    //  2026-11). Ombor minusga tushmaydi: har material uchun ombordagi
+    //  qoldiqdan ko'p ayirilmaydi (oylar tartibida), qolgan qismi
+    //  qoldiqqa tegmasdan (`opening` tomoni) faqat tannarxga tushadi.
+    //  Ro'yxatda qaysi materialda qancha yetmagani ko'rinadi.
+    const qoldi = new Map(), yetmaydi = [];
+    const kerak = new Map();
+    rows.forEach((r) => kerak.set(r.material_id,
+      { material: r.material, uom: r.uom, qty: (kerak.get(r.material_id)?.qty || 0) + r.qty }));
+    for (const [id, k] of kerak) {
+      const b = Math.max(0, Number((await client.query(
+        `SELECT qty FROM v_material_stock WHERE warehouse_id = $1 AND material_id = $2`,
+        [wh.id, id])).rows[0]?.qty || 0));
+      qoldi.set(id, b);
+      if (k.qty > b) yetmaydi.push({ ...k, bor: b });
+    }
+    rows.forEach((r) => {
+      const b = qoldi.get(r.material_id);
+      r.ombordan = Math.min(r.qty, b);
+      qoldi.set(r.material_id, Math.round((b - r.ombordan) * 1000) / 1000);
+    });
+    //  ★ «FAQAT TANNARXGA» (`?ombor=0`): ombor qoldig'i o'sha chiqimdan
+    //  KEYIN sanalgan bo'lsa (boshlang'ich qoldiq) u allaqachon kam —
+    //  ikkinchi marta ayirilmaydi. Tomon `opening`, ombor qoldig'iga
+    //  tegmaydi; narx baribir omborning o'rtachasi.
+    const omborga = req.query.ombor !== '0';
     const bor = Number((await client.query(
       `SELECT COUNT(*)::int AS n FROM material_moves
         WHERE to_kind = 'cogs' AND status = 'ok'`)).rows[0].n);
@@ -1598,7 +1624,7 @@ router.post('/furn/eski', need('sales.fix'),
 
     const oyJami = {};
     rows.forEach((r) => { oyJami[r.moved_on] = (oyJami[r.moved_on] || 0) + (r.summa || 0); });
-    const javob = { ombor: wh.name, rows, xatolar, narxsiz,
+    const javob = { ombor: wh.name, rows, xatolar, narxsiz, yetmaydi,
       oylar: Object.entries(oyJami).sort().map(([d, s]) => ({ moved_on: d, summa: Math.round(s * 100) / 100 })) };
 
     if (req.query.save !== '1' || xatolar.length) {
@@ -1606,15 +1632,20 @@ router.post('/furn/eski', need('sales.fix'),
       return res.status(req.query.save === '1' && xatolar.length ? 400 : 200)
         .json(req.query.save === '1' ? { ...javob, error: xatolar[0] } : javob);
     }
+    const yoz = (r, qty, from, izoh) => client.query(
+      `INSERT INTO material_moves (material_id, from_kind, from_id, to_kind, to_id,
+                                   qty, moved_on, note, worker_id, ccy, price)
+       VALUES ($1, $8, $2, 'cogs', NULL, $3, $4, $5, $6,
+               CASE WHEN $7::numeric IS NULL THEN NULL ELSE 'USD' END, $7)`,
+      [r.material_id, wh.id, qty, r.moved_on,
+       'Eski furnitura chiqimi (biriktirishdan oldin)' + izoh,
+       req.user.id, r.price_usd, from]);
     for (const r of rows) {
-      await yetarlimi(client, wh.id, r.material_id, r.qty, r.material);
-      await client.query(
-        `INSERT INTO material_moves (material_id, from_kind, from_id, to_kind, to_id,
-                                     qty, moved_on, note, worker_id, ccy, price)
-         VALUES ($1, 'warehouse', $2, 'cogs', NULL, $3, $4, $5, $6,
-                 CASE WHEN $7::numeric IS NULL THEN NULL ELSE 'USD' END, $7)`,
-        [r.material_id, wh.id, r.qty, r.moved_on,
-         "Eski furnitura chiqimi (biriktirishdan oldin)", req.user.id, r.price_usd]);
+      const omb = omborga ? r.ombordan : 0;
+      if (omb > 0) await yoz(r, omb, 'warehouse', '');
+      if (r.qty - omb > 0.0005)
+        await yoz(r, Math.round((r.qty - omb) * 1000) / 1000, 'opening',
+                  omborga ? " — omborda yetmadi, faqat tannarx" : ' — faqat tannarx');
     }
     await audit(req, { module: 'materials', action: 'furn-eski', entity: 'material_moves',
                        payload: { qatorlar: rows.length, oylar: javob.oylar } }, client);
