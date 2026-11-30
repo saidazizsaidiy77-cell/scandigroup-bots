@@ -96,6 +96,20 @@
     u qaysi mijozlarga chiqqani.</p>
 </div>
 
+<!--  ★ MIJOZLAR — O'TGAN OY BILAN (zavod qarori, 2026-11;
+      `GET /api/sales/customers/compare`). Oy tugamagan bo'lsa TENG
+      KUNLAR solishtiriladi — sanalar sarlavhada yoziladi. -->
+<div class="card" style="margin-top:16px">
+  <h2>Mijozlar — o'tgan oy bilan</h2>
+  <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+    <input id="cmMon" type="month">
+    <input id="cmQ" type="search" placeholder="Mijoz yoki menejer…">
+  </div>
+  <div id="cmChips" style="margin-top:8px"></div>
+  <p id="cmIzoh" class="muted" style="font-size:12px;margin:6px 0"></p>
+  <div class="tbox"><table id="cmTab"></table></div>
+</div>
+
 <div class="card" style="margin-top:16px">
   <h2>Oylar bo'yicha chiqib ketgan savdo</h2>
   <div id="oylar"></div>
@@ -322,7 +336,82 @@ async function load() {
     : '<p class="muted" style="font-size:13px">Qarzdor yo\'q.</p>';
 }
 
-App.start(() => tezQoy('12'), 'sales.view', 'sales.manage');
+//  ★ MIJOZLAR — O'TGAN OY BILAN. Holat qatorning O'ZIDAN: o'tgan oy
+//  (teng kunlar) bilan shu oy. Saralash — farq bo'yicha, eng ko'p
+//  tushgani tepada: bu qo'ng'iroq ro'yxati.
+const CM_TUR = [['', 'Hammasi'], ['osdi', "O'sgan"], ['tushdi', 'Tushgan'],
+                ['yangi', 'Yangi'], ['toxtadi', "To'xtagan"]];
+let cmD = null, cmSel = '', cmSort = 'farq', cmDir = 1;
+const cmHolat = (r) => {
+  const c = Number(r.cur), p = Number(r.prev);
+  if (!p && c) return 'yangi';
+  if (p && !c) return 'toxtadi';
+  if (c > p) return 'osdi';
+  if (c < p) return 'tushdi';
+  return '';
+};
+const d8 = (v) => v ? v.slice(8, 10) + '.' + v.slice(5, 7) : '';
+async function cmLoad() {
+  const mon = $('cmMon').value;
+  cmD = await App.api('/api/sales/customers/compare' + (mon ? '?mon=' + mon : ''));
+  if (!$('cmMon').value) $('cmMon').value = cmD.cur_from.slice(0, 7);
+  cmChiz();
+}
+function cmSar(k) { cmSort === k ? (cmDir = -cmDir) : (cmSort = k, cmDir = k === 'farq' ? 1 : -1); cmChiz(); }
+function cmChiz() {
+  if (!cmD) return;
+  const rows = cmD.rows.map((r) => ({ ...r, c: Number(r.cur), p: Number(r.prev),
+    pf: Number(r.prev_full), f: Number(r.cur) - Number(r.prev), h: cmHolat(r) }));
+  const soni = (k) => rows.filter((r) => !k || r.h === k).length;
+  $('cmChips').innerHTML = CM_TUR.map(([k, t]) =>
+    `<button class="chip${k === cmSel ? ' on' : ''}" data-k="${k}">${t} · ${soni(k)}</button>`).join(' ');
+  $('cmChips').querySelectorAll('button').forEach((b) =>
+    b.onclick = () => { cmSel = b.dataset.k; cmChiz(); });
+  $('cmIzoh').textContent = (cmD.qisman
+      ? `Oy tugamagan — teng kunlar: ${d8(cmD.cur_from)}–${d8(cmD.cur_to)} ↔ ${d8(cmD.prev_from)}–${d8(cmD.prev_to)}. «O'tgan oy jami» — butun oy.`
+      : `To'liq oylar: ${d8(cmD.cur_from)}–${d8(cmD.cur_to)} ↔ ${d8(cmD.prev_from)}–${d8(cmD.prev_full_to)}.`)
+    + ' Savdo — chiqib ketgan mahsulot, qaytgani ayirilgan.';
+  const q = $('cmQ').value.trim().toLowerCase();
+  const list = rows.filter((r) => (!cmSel || r.h === cmSel)
+      && (!q || (r.customer + ' ' + (r.manager || '')).toLowerCase().includes(q)))
+    .sort((a, b) => {
+      const v = { farq: a.f - b.f, cur: a.c - b.c, prev: a.p - b.p, pf: a.pf - b.pf,
+                  name: a.customer.localeCompare(b.customer) }[cmSort];
+      return (v * cmDir) || a.customer.localeCompare(b.customer);
+    });
+  if (!list.length) {
+    $('cmTab').innerHTML = '<tbody><tr><td class="muted">Mijoz yo\'q.</td></tr></tbody>';
+    return;
+  }
+  const pul = (v) => esc(Panel.pul(v, true));
+  const foiz = (r) => r.p ? Math.round(r.f / r.p * 100) : null;
+  const farq = (r) => {
+    if (!r.f) return '<span class="muted">—</span>';
+    const fz = foiz(r);
+    const rang = r.f > 0 ? 'var(--ok)' : 'var(--bad)';
+    return `<span style="color:${rang}">${r.f > 0 ? '▲ +' : '▼ −'}${pul(Math.abs(r.f))}</span>`
+      + (fz == null ? ' <span class="muted">yangi</span>' : ` <span class="muted">(${fz > 0 ? '+' : ''}${fz}%)</span>`);
+  };
+  const th = (k, t, cls) => `<th class="${cls || ''}" style="cursor:pointer" onclick="cmSar('${k}')">${t}${cmSort === k ? (cmDir > 0 ? ' ↑' : ' ↓') : ''}</th>`;
+  const J = list.reduce((a, r) => ({ c: a.c + r.c, p: a.p + r.p, pf: a.pf + r.pf }), { c: 0, p: 0, pf: 0 });
+  const jf = J.c - J.p;
+  $('cmTab').innerHTML = `<thead><tr>${th('name', 'Mijoz')}<th>Menejer</th>
+      ${th('prev', "O'tgan oy", 'num')}${th('cur', 'Shu oy', 'num')}${th('farq', 'Farq', 'num')}
+      ${cmD.qisman ? th('pf', "O'tgan oy jami", 'num') : ''}</tr></thead>
+    <tbody>${list.map((r) => `<tr>
+      <td><b>${esc(r.customer)}</b></td><td class="muted">${esc(r.manager || '—')}</td>
+      <td class="num">${pul(r.p)}</td><td class="num">${pul(r.c)}</td>
+      <td class="num">${farq(r)}</td>
+      ${cmD.qisman ? `<td class="num muted">${pul(r.pf)}</td>` : ''}</tr>`).join('')}</tbody>
+    <tfoot><tr><td>Jami · ${list.length} ta mijoz</td><td></td>
+      <td class="num">${pul(J.p)}</td><td class="num">${pul(J.c)}</td>
+      <td class="num">${farq({ f: jf, p: J.p })}</td>
+      ${cmD.qisman ? `<td class="num">${pul(J.pf)}</td>` : ''}</tr></tfoot>`;
+}
+$('cmMon').onchange = () => cmLoad();
+$('cmQ').oninput = () => cmChiz();
+
+App.start(() => { tezQoy('12'); cmLoad(); }, 'sales.view', 'sales.manage');
 </script>
 </body>
 </html>

@@ -3718,6 +3718,18 @@ chiplari va qidiruv bilan). Ikki tomon BITTA qatorlar to'plamidan
 qaytarish ayirilgan, o'sha doira; test har mahsulot bo'yicha
 yig'indini solishtiradi.
 
+**★ MIJOZLAR — O'TGAN OY BILAN** (zavod qarori, 2026-11;
+`GET /api/sales/customers/compare?mon=`, savdo panelidagi kartochka).
+Savol: kimning savdosi o'sdi, kimniki tushdi. Har mijoz: o'tgan oy ·
+shu oy · farq ($ va %), filtr — o'sgan · tushgan · yangi · to'xtagan,
+standart saralash farq bo'yicha (eng ko'p tushgani tepada — qo'ng'iroq
+ro'yxati). Savdo KPI bilan bir xil qoida: chiqib ketgan konver minus
+qabul qilingan qaytarish. **Oy tugamagan bo'lsa TENG KUNLAR**
+(1–10 dekabr ↔ 1–10 noyabr, o'tgan oy qisqa bo'lsa uning oxirigacha),
+butun o'tgan oy alohida ustunda — aks holda oy boshida har mijoz
+«tushgan» ko'rinardi. Doira dashboard bilan bir xil. Test «shu oy»
+ustunini mustaqil SQL bilan solishtiradi.
+
 **★ KPI SAHIFASIDA HAM — TANLANGAN OY BO'YICHA** (zavod qarori,
 2026-11; `GET /api/sales/kpi/umumiy?mon=`, `/savdo-kpi.html`). Shu blok
 KPI varag'ining tepasida, «Oy» filtriga ergashadi. So'rov BITTA joyda

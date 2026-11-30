@@ -10466,6 +10466,28 @@ test('to\'rtala panel ham ochiladi — doirasi bor xodimda ham', async () => {
   }
   assert.ok(sd.kimNima.length > 0, 'shu oy chiqqan mijoz bor');
 
+  //  ★ MIJOZLAR — O'TGAN OY BILAN: «shu oy» ustuni mustaqil SQL bilan
+  //  (chiqib ketgan − qabul qilingan qaytarish, 1..bugun) va zerkalodagi
+  //  turkumli mijoz summasi bilan bir xil manbadan.
+  const cm = (await admin('GET', '/api/sales/customers/compare')).body;
+  assert.ok(Array.isArray(cm.rows) && cm.rows.length > 0, 'solishtirish qatorlari');
+  const { db: cdb } = require('../db');
+  const mustaqil = (await cdb.query(
+    `SELECT (SELECT COALESCE(SUM(total_amount), 0) FROM production_units
+              WHERE status = 'shipped' AND ship_on BETWEEN $1::date AND $2::date)
+          - (SELECT COALESCE(SUM(i.qty * COALESCE(i.price, 0)), 0)
+               FROM cust_returns r JOIN cust_return_items i ON i.return_id = r.id
+              WHERE r.status = 'accepted' AND r.ret_on BETWEEN $1::date AND $2::date) AS s`,
+    [cm.cur_from, cm.cur_to])).rows[0].s;
+  assert.equal(cm.rows.reduce((a, r) => a + Number(r.cur), 0).toFixed(2),
+               Number(mustaqil).toFixed(2), 'shu oy savdosi');
+  assert.ok(cm.prev_to <= cm.prev_full_to && cm.prev_from < cm.cur_from);
+  //  O'tgan oy tanlansa — to'liq oylar.
+  const cmOtgan = (await admin('GET', '/api/sales/customers/compare?mon='
+    + cm.prev_from.slice(0, 7))).body;
+  assert.equal(cmOtgan.qisman, false);
+  assert.equal(cmOtgan.prev_to, cmOtgan.prev_full_to);
+
   //  Doirasi bor savdo menejeri: paneli o'ziniki bo'lib ochiladi.
   const { db } = require('../db');
   await db.query(`INSERT INTO workers (name) VALUES ('Panel menejer')

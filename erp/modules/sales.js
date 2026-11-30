@@ -2949,6 +2949,68 @@ async function tushumKpi(mon) {
                       kutilmoqda: await kutilganPuli(mon) } : null;
 }
 
+//  ★ MIJOZLAR — O'TGAN OY BILAN SOLISHTIRISH (zavod qarori, 2026-11;
+//  savdo panelidagi «Mijozlar — o'tgan oy bilan»). Savol: kimning
+//  savdosi o'sdi, kimniki tushdi. Savdo — KPI va foyda-zarar bilan
+//  BITTA qoida: chiqib ketgan konver (`ship_on`) minus QABUL qilingan
+//  qaytarish (`ret_on`), sotilgan narx bilan.
+//
+//  ★ OY TUGAMAGAN BO'LSA — TENG KUNLAR. 10-dekabrda butun noyabr bilan
+//  solishtirilsa har mijoz «tushgan» bo'lib ko'rinardi. Shuning uchun
+//  joriy oyda 1..bugun o'tgan oyning 1..o'sha kuni bilan solishtiriladi
+//  (o'tgan oy qisqa bo'lsa — uning oxirigacha), butun o'tgan oy esa
+//  alohida ustun (`prev_full`). O'tgan oy tanlansa — to'liq oylar.
+//  Doira dashboard bilan bir xil (`channelsOf`, `ownOf`).
+router.get('/customers/compare', need(...READ), wrap(async (req, res) => {
+  const chans = channelsOf(req);
+  const own = ownOf(req);
+  const mon = /^\d{4}-\d{2}$/.test(String(req.query.mon || '')) ? req.query.mon + '-01' : null;
+  const { rows: [d] } = await db.query(
+    `WITH m AS (SELECT COALESCE($1::date, date_trunc('month', CURRENT_DATE)::date) AS m),
+     x AS (
+       SELECT m.m AS cur_from,
+              LEAST(CURRENT_DATE, (m.m + INTERVAL '1 month - 1 day')::date) AS cur_to,
+              (m.m - INTERVAL '1 month')::date AS prev_from,
+              (m.m - INTERVAL '1 day')::date AS prev_full_to
+         FROM m)
+     SELECT to_char(cur_from, 'YYYY-MM-DD') AS cur_from, to_char(cur_to, 'YYYY-MM-DD') AS cur_to,
+            to_char(prev_from, 'YYYY-MM-DD') AS prev_from,
+            to_char(LEAST(prev_full_to, prev_from + (cur_to - cur_from)), 'YYYY-MM-DD') AS prev_to,
+            to_char(prev_full_to, 'YYYY-MM-DD') AS prev_full_to,
+            cur_to < (cur_from + INTERVAL '1 month - 1 day')::date AS qisman
+       FROM x`, [mon]);
+  if (d.cur_from > today()) return res.json({ ...d, rows: [] });
+  const { rows } = await db.query(
+    `WITH sv AS (
+       SELECT u.customer_id AS cid, u.ship_on AS kun, u.total_amount AS s
+         FROM production_units u
+         LEFT JOIN customers cu ON cu.id = u.customer_id
+        WHERE u.status = 'shipped' AND u.ship_on BETWEEN $1::date AND $4::date
+          AND ($5::text[] IS NULL OR cu.channel = ANY($5))
+          AND ($6::int IS NULL OR mijoz_meniki(u.customer_id, $6))
+       UNION ALL
+       SELECT r.customer_id, r.ret_on, -(i.qty * COALESCE(i.price, 0))
+         FROM cust_returns r
+         JOIN cust_return_items i ON i.return_id = r.id
+         LEFT JOIN customers cu   ON cu.id = r.customer_id
+        WHERE r.status = 'accepted' AND r.ret_on BETWEEN $1::date AND $4::date
+          AND ($5::text[] IS NULL OR cu.channel = ANY($5))
+          AND ($6::int IS NULL OR mijoz_meniki(r.customer_id, $6)))
+     SELECT sv.cid AS customer_id, COALESCE(cu.name, 'Mijozsiz') AS customer,
+            w.name AS manager,
+            COALESCE(SUM(sv.s) FILTER (WHERE sv.kun >= $3::date), 0)::numeric(16,2) AS cur,
+            COALESCE(SUM(sv.s) FILTER (WHERE sv.kun <= $2::date), 0)::numeric(16,2) AS prev,
+            COALESCE(SUM(sv.s) FILTER (WHERE sv.kun < $3::date), 0)::numeric(16,2) AS prev_full
+       FROM sv
+       LEFT JOIN customers cu ON cu.id = sv.cid
+       LEFT JOIN workers w    ON w.id = cu.manager_id
+      GROUP BY sv.cid, cu.name, w.name
+     HAVING SUM(sv.s) <> 0
+      ORDER BY 1`,
+    [d.prev_from, d.prev_to, d.cur_from, d.cur_to, chans, own]);
+  res.json({ ...d, rows });
+}));
+
 router.get('/dashboard', need(...READ), wrap(async (req, res) => {
   const chans = channelsOf(req);
   const own = ownOf(req);
