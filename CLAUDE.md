@@ -3490,6 +3490,22 @@ navbat chiqarilgach bo'shaydi, «nima berdik» degan savol esa qoladi —
 furniturasi yozilib chiqqan buyurtmalar chiqqan kuni bo'yicha, berilgan
 material va soni bilan, sana filtri bilan; bosilsa o'sha oyna (faqat ko'rish).
 
+**★ ESKI FURNITURA CHIQIMI — FAYLDAN, TANNARXGA OY BO'YICHA** (zavod
+qarori, 2026-11; `POST /api/materials/furn/eski`, furnitura sahifasidagi
+**«Eski chiqim (fayldan)»** tabi). 25.09–12.11 da furnitura ombordan
+chiqqan, biriktirish esa yo'q edi: qoldiq kamaymagan, tannarxga
+tushmagan. Zavod taqsimoti (birinchi varaq: «Mahsulot nomi» · oy
+ustunlari SENTABR, OKTABR…) har oy × material bo'yicha Furnitura
+omboridan `to_kind = 'cogs'` bo'lib chiqadi — sana oyning oxirgi kuni
+(sarlavhadagi oraliq oxiri o'sha oyda bo'lsa — o'sha kun), narx
+omborning o'rtacha kirim narxi. Mahsuloti noma'lum, shuning uchun
+foyda-zararda turkumga bo'linmaydi — **«Furnitura (eski chiqim)»**
+alohida tannarx qatori (`v_cogs_lines`, manba `furn_eski`; zavod
+qarori). Normativ narxda furnitura YO'Q — ikki marta sanalmaydi.
+Faqat administrator (`sales.fix`); avval tekshirib ko'rsatiladi,
+topilmagan material bo'lsa saqlanmaydi; bir marta — qayta kiritish rad
+etiladi; bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
+
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`
 rad etadi va mahsulot nomini yozadi. Shart BITTA joyda (`FURN_KERAK`,

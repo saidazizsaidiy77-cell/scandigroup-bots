@@ -46,7 +46,8 @@ const yozadi = () => App.can('materials.manage', 'production.manage');
 //  chiqarilgach bo'shaydi, «nima berdik» degan savol esa qoladi.
 let tab = 'kut', fFrom = '', fTo = '';
 function tabs() {
-  $('tabs').innerHTML = [['kut', 'Kutmoqda'], ['chiqdi', 'Chiqib ketgan']]
+  $('tabs').innerHTML = [['kut', 'Kutmoqda'], ['chiqdi', 'Chiqib ketgan'],
+    ...(App.can('sales.fix') ? [['eski', 'Eski chiqim (fayldan)']] : [])]
     .map(([k, t]) => `<button class="${tab === k ? 'primary' : ''}"
       onclick="tab='${k}';load()">${t}</button>`).join('')
     + (tab === 'chiqdi' ? `<span style="flex:1"></span>
@@ -76,6 +77,7 @@ async function loadChiqdi() {
 async function load() {
   tabs();
   if (tab === 'chiqdi') return loadChiqdi();
+  if (tab === 'eski') return eskiChiz();
   let d;
   try { d = await App.api('/api/materials/furn/orders'); }
   catch (e) { $('body').innerHTML = `<p class="late">${esc(e.message)}</p>`; return; }
@@ -187,6 +189,56 @@ async function bekor(id) {
 }
 
 function yop() { $('modal').innerHTML = ''; O = null; }
+
+// ─────────────────────────────────────────── ESKI FURNITURA CHIQIMI
+//  Zavod qarori (2026-11): biriktirish yo'q paytdagi chiqim fayldan —
+//  Furnitura omboridan ayiriladi va oyiga qarab tannarxga alohida qator
+//  bo'lib tushadi (`POST /api/materials/furn/eski`, faqat administrator).
+let eskiFayl = null;
+const pul2 = (v) => v == null ? '—'
+  : Number(v).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+function eskiChiz(r) {
+  $('body').innerHTML = `<p class="muted" style="margin-top:0">Birinchi varaq:
+      «Mahsulot nomi» · «Birlik» · oy ustunlari (SENTABR, OKTABR, NOYABR…).
+      Har oy — o'sha oyning oxirgi kuni bilan Furnitura omboridan chiqadi va
+      foyda-zararda «Furnitura (eski chiqim)» qatori bo'lib tannarxga tushadi.
+      Narx — omborning o'rtacha kirim narxi.</p>
+    <input type="file" accept=".xlsx" onchange="eskiTekshir(this)">
+    <div id="eskiOut" style="margin-top:12px"></div>`;
+}
+async function eskiTekshir(inp) {
+  eskiFayl = inp.files[0]; if (!eskiFayl) return;
+  $('eskiOut').innerHTML = '<p class="muted">Tekshirilmoqda…</p>';
+  let r;
+  try { r = await App.upload('/api/materials/furn/eski', eskiFayl); }
+  catch (e) { $('eskiOut').innerHTML = `<p class="late">${esc(e.message)}</p>`; return; }
+  const jami = r.oylar.reduce((a, o) => a + o.summa, 0);
+  $('eskiOut').innerHTML = `
+    ${r.xatolar.map((x) => `<p class="late" style="margin:4px 0">${esc(x)}</p>`).join('')}
+    ${r.narxsiz.length ? `<p class="late" style="margin:4px 0">Narxi yo'q (summasiz tushadi):
+      ${r.narxsiz.map(esc).join(', ')}</p>` : ''}
+    <table><thead><tr><th>Oy (sana)</th><th class="num">Tannarxga, $</th></tr></thead><tbody>
+      ${r.oylar.map((o) => `<tr><td>${d8(o.moved_on)}</td><td class="num">${pul2(o.summa)}</td></tr>`).join('')}
+      <tr><td><b>Jami</b></td><td class="num"><b>${pul2(jami)}</b></td></tr></tbody></table>
+    <details style="margin-top:8px"><summary>${r.rows.length} qator</summary>
+      <table><thead><tr><th>Sana</th><th>Material</th><th class="num">Soni</th>
+        <th class="num">Narx</th><th class="num">Summa</th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td>${d8(x.moved_on)}</td><td>${esc(x.material)}</td>
+        <td class="num">${n3(x.qty)} ${esc(x.uom || '')}</td>
+        <td class="num">${pul2(x.price_usd)}</td><td class="num">${pul2(x.summa)}</td></tr>`).join('')}
+      </tbody></table></details>
+    ${r.xatolar.length ? '' : `<button class="primary" id="eskiSave" style="margin-top:12px"
+       onclick="eskiSaqla()">Omborga ayirish va tannarxga yozish</button>`}`;
+}
+async function eskiSaqla() {
+  if (!confirm("Furnitura omboridan ayirilsin va tannarxga yozilsinmi?")) return;
+  $('eskiSave').disabled = true;
+  try {
+    const r = await App.upload('/api/materials/furn/eski?save=1', eskiFayl);
+    alert(`${r.rows.length} qator yozildi`);
+    eskiChiz();
+  } catch (e) { alert(e.message); $('eskiSave').disabled = false; }
+}
 
 App.start(load, 'materials.view', 'materials.manage');
 </script>

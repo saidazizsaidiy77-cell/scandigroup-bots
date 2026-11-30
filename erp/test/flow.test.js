@@ -14720,6 +14720,54 @@ test("xom ashyo tasdig'i: T/M omborga kirishdan oldin", async () => {
   await db.query(`UPDATE workers SET mat_approver = false WHERE id = $1`, [qid]);
 });
 
+//  ★ ESKI FURNITURA CHIQIMI (zavod qarori, 2026-11): biriktirish yo'q
+//  paytdagi chiqim fayldan — Furnitura omboridan ayiriladi va oyiga
+//  qarab tannarxga alohida qator bo'lib tushadi.
+test('eski furnitura chiqimi: ombordan ayiriladi, tannarxga oy bo\'yicha', async () => {
+  const { db } = require('../db');
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE code = 'FURN'`)).id;
+  const m = (await H.id(`INSERT INTO materials (name, uom, category)
+    VALUES ('Sinov eski petli', 'dona', 'FURN') RETURNING id`)).id;
+  await db.query(
+    `INSERT INTO material_moves (material_id, from_kind, to_kind, to_id, qty,
+                                 moved_on, ccy, price)
+     VALUES ($1, 'opening', 'warehouse', $2, 100, '2026-09-01', 'USD', 2)`, [m, wh]);
+  const csv = [
+    'Furnitura rasxodi (25.09.2026 – 12.11.2026)',
+    '№;Mahsulot nomi;Birlik;Jami rasxod;SENTABR;OKTABR;NOYABR',
+    '1;Sinov eski petli;dona;30;5;20;5',
+    '2;Bunday material yoq;dona;1;1;0;0',
+  ];
+  //  Faqat administrator
+  const xom = H.api(base, await H.sessionFor('Korpus ustasi'));
+  assert.equal((await xom('POST', '/api/materials/furn/eski', {})).status, 403);
+
+  const pre = await (await post('/api/materials/furn/eski', csv)).json();
+  assert.equal(pre.rows.length, 3);
+  assert.match(pre.xatolar[0], /topilmadi/);
+  assert.deepEqual(pre.oylar.map((o) => [o.moved_on, o.summa]),
+    [['2026-09-30', 10], ['2026-10-31', 40], ['2026-11-12', 10]]);
+  //  Xato qator bo'lsa saqlanmaydi
+  const rad = await post('/api/materials/furn/eski?save=1', csv);
+  assert.equal(rad.status, 400);
+
+  const ok = await post('/api/materials/furn/eski?save=1', csv.slice(0, 3));
+  assert.equal(ok.status, 200, await ok.clone().text());
+  const qoldiq = (await H.id(`SELECT qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [wh, m])).qty;
+  assert.equal(Number(qoldiq), 70, 'ombordan ayirildi');
+  const pl = (await db.query(
+    `SELECT to_char(pl_month, 'YYYY-MM') AS m, amount_usd FROM v_pl_month
+      WHERE kind = 'cogs' AND item_name = 'Furnitura (eski chiqim)' ORDER BY 1`)).rows;
+  assert.deepEqual(pl.map((r) => [r.m, Number(r.amount_usd)]),
+    [['2026-09', 10], ['2026-10', 40], ['2026-11', 10]]);
+  //  Ikkinchi marta kiritilmaydi
+  assert.equal((await post('/api/materials/furn/eski?save=1', csv.slice(0, 3))).status, 400);
+
+  //  Tozalash: keyingi testlar tannarxni sanaydi
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();
