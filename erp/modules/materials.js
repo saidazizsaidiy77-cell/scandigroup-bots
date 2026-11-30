@@ -1329,7 +1329,8 @@ router.post('/consume/:id/fix', need('materials.request', ...MANAGE),
 //  turadi. Doira esa ikkalasida ham bir xil tekshiriladi.
 const QOLDA = `((m.from_kind = 'opening'   AND m.to_kind = 'warehouse')
              OR (m.from_kind = 'writeoff'  AND m.to_kind = 'warehouse')
-             OR (m.from_kind = 'warehouse' AND m.to_kind = 'writeoff'))`;
+             OR (m.from_kind = 'warehouse' AND m.to_kind = 'writeoff')
+             OR (m.from_kind = 'warehouse' AND m.to_kind = 'cogs'))`;
 
 // ───────────────────────────────────────── BEKOR QILISHNI QAYTARISH
 //
@@ -1505,6 +1506,125 @@ async function furnOmbor(client, req, id) {
   if (!r) { const e = new Error('Ombor topilmadi'); e.status = 400; throw e; }
   return r;
 }
+
+// ═══════════════════════════════════════════ ESKI FURNITURA CHIQIMI
+//
+//  ★ ZAVOD QARORI (2026-11). 25.09–12.11 oralig'ida furnitura ombordan
+//  chiqqan, lekin mahsulotga biriktirish yo'q edi: ombor qoldig'i
+//  kamaymagan va tannarxga tushmagan. Zavod oyma-oy taqsimotni Excel'da
+//  tuzdi (birinchi varaq: «Mahsulot nomi» · «Birlik» · oy ustunlari —
+//  SENTABR, OKTABR, NOYABR…). Har oy × material — bitta harakat:
+//  Furnitura ombori → TANNARX (`to_kind = 'cogs'`), narx — omborning
+//  o'rtacha kirim narxi, sana — oyning oxirgi kuni (sarlavhadagi
+//  oraliq oxiri o'sha oyda bo'lsa — o'sha kun). Foyda-zararda alohida
+//  «Furnitura (eski chiqim)» qatori.
+//
+//  Faqat administrator (`sales.fix`). Avval TEKSHIRIB ko'rsatiladi
+//  (`?save=1` siz), xato qator bo'lsa hech narsa saqlanmaydi; bir
+//  marta kiritiladi — qayta yuklash rad etiladi (bekor qilish
+//  «Harakat» tabidan, qatorma-qator).
+const OY_NOM = { yanvar: 1, fevral: 2, mart: 3, aprel: 4, may: 5, iyun: 6,
+  iyul: 7, avgust: 8, sentabr: 9, sentyabr: 9, oktabr: 10, oktyabr: 10,
+  noyabr: 11, dekabr: 12 };
+const nrm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9а-яё]/gi, '');
+
+router.post('/furn/eski', need('sales.fix'),
+  express.raw({ type: '*/*', limit: '10mb' }),
+  wrap(async (req, res) => {
+  const { readSheet } = require('../xlsx');
+  const { isXlsx, parseCsv } = require('./import').helpers;
+  const buf = req.body;
+  if (!buf || !buf.length) return res.status(400).json({ error: "Fayl bo'sh" });
+  let t;
+  try { t = isXlsx(buf) ? readSheet(buf) : parseCsv(buf.toString('utf8')); } catch (e) {
+    return res.status(400).json({ error: "Faylni o'qib bo'lmadi: " + e.message });
+  }
+  const hi = t.findIndex((r) => r.some((c) => /mahsulot nomi|material/i.test(c))
+                              && r.some((c) => OY_NOM[nrm(c)]));
+  if (hi < 0) return res.status(400).json({
+    error: "Sarlavha topilmadi: «Mahsulot nomi» va oy ustunlari (SENTABR, OKTABR…) kerak" });
+  const H = t[hi];
+  const nameCol = H.findIndex((c) => /mahsulot nomi|material/i.test(c));
+  const oylar = H.map((c, i) => ({ i, m: OY_NOM[nrm(c)] })).filter((x) => x.m);
+  //  Yil va oxirgi kun sarlavhadan («… (25.09.2026 – 12.11.2026)»).
+  const sanalar = t.slice(0, hi).flat().join(' ')
+    .match(/\d{2}\.\d{2}\.\d{4}/g) || [];
+  const oxir = sanalar.length ? sanalar[sanalar.length - 1].split('.').reverse().join('-') : null;
+  const yil = oxir ? Number(oxir.slice(0, 4)) : new Date().getFullYear();
+  const sana = (m) => {
+    const ym = `${yil}-${String(m).padStart(2, '0')}`;
+    if (oxir && oxir.startsWith(ym)) return oxir;
+    const d = new Date(Date.UTC(yil, m, 0));
+    return d.toISOString().slice(0, 10);
+  };
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const wh = (await client.query(
+      `SELECT id, name FROM warehouses WHERE code = 'FURN'`)).rows[0];
+    if (!wh) throw Object.assign(new Error('Furnitura ombori topilmadi'), { status: 400 });
+    const mats = (await client.query(`SELECT id, name, uom FROM materials`)).rows;
+    const byNrm = new Map(mats.map((m) => [nrm(m.name), m]));
+
+    const rows = [], xatolar = [];
+    for (const r of t.slice(hi + 1)) {
+      const nom = String(r[nameCol] || '').trim();
+      if (!nom || /^jami/i.test(nom)) continue;
+      const m = byNrm.get(nrm(nom));
+      const oy = oylar.map((o) => ({ m: o.m, qty: Number(String(r[o.i]).replace(',', '.')) || 0 }))
+                      .filter((o) => o.qty > 0);
+      if (!oy.length) continue;
+      if (!m) { xatolar.push(`«${nom}» — materiallar ro'yxatida topilmadi`); continue; }
+      for (const o of oy) rows.push({ material_id: m.id, material: m.name, uom: m.uom,
+                                      month: o.m, moved_on: sana(o.m), qty: o.qty });
+    }
+    if (!rows.length && !xatolar.length) xatolar.push("Faylda miqdor yo'q");
+
+    //  Narx — omborning o'rtacha kirim narxi (chiqishNarxi), qoldiq ham.
+    const narx = new Map();
+    for (const r of rows) {
+      if (!narx.has(r.material_id))
+        narx.set(r.material_id, await chiqishNarxi(client, wh.id, r.material_id));
+      r.price_usd = narx.get(r.material_id);
+      r.summa = r.price_usd == null ? null : Math.round(r.qty * r.price_usd * 100) / 100;
+    }
+    const narxsiz = [...new Set(rows.filter((r) => r.price_usd == null).map((r) => r.material))];
+    const bor = Number((await client.query(
+      `SELECT COUNT(*)::int AS n FROM material_moves
+        WHERE to_kind = 'cogs' AND status = 'ok'`)).rows[0].n);
+    if (bor) xatolar.push(`Eski chiqim allaqachon kiritilgan (${bor} qator) — `
+                         + "avval «Harakat» tabidan bekor qiling");
+
+    const oyJami = {};
+    rows.forEach((r) => { oyJami[r.moved_on] = (oyJami[r.moved_on] || 0) + (r.summa || 0); });
+    const javob = { ombor: wh.name, rows, xatolar, narxsiz,
+      oylar: Object.entries(oyJami).sort().map(([d, s]) => ({ moved_on: d, summa: Math.round(s * 100) / 100 })) };
+
+    if (req.query.save !== '1' || xatolar.length) {
+      await client.query('ROLLBACK');
+      return res.status(req.query.save === '1' && xatolar.length ? 400 : 200)
+        .json(req.query.save === '1' ? { ...javob, error: xatolar[0] } : javob);
+    }
+    for (const r of rows) {
+      await yetarlimi(client, wh.id, r.material_id, r.qty, r.material);
+      await client.query(
+        `INSERT INTO material_moves (material_id, from_kind, from_id, to_kind, to_id,
+                                     qty, moved_on, note, worker_id, ccy, price)
+         VALUES ($1, 'warehouse', $2, 'cogs', NULL, $3, $4, $5, $6,
+                 CASE WHEN $7::numeric IS NULL THEN NULL ELSE 'USD' END, $7)`,
+        [r.material_id, wh.id, r.qty, r.moved_on,
+         "Eski furnitura chiqimi (biriktirishdan oldin)", req.user.id, r.price_usd]);
+    }
+    await audit(req, { module: 'materials', action: 'furn-eski', entity: 'material_moves',
+                       payload: { qatorlar: rows.length, oylar: javob.oylar } }, client);
+    await client.query('COMMIT');
+    res.json({ ...javob, ok: true });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
 
 router.get('/furn/orders', need(...VIEW), wrap(async (req, res) => {
   //  ★ CHIQIB KETGANLARI HAM (zavod qarori, 2026-11; `?tab=shipped`).

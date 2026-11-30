@@ -226,6 +226,18 @@ CREATE INDEX IF NOT EXISTS material_moves_from_idx
 CREATE INDEX IF NOT EXISTS material_moves_to_idx
   ON material_moves (to_kind, to_id);
 
+--  ★ TANNARXGA TO'G'RIDAN — ESKI FURNITURA CHIQIMI (zavod qarori,
+--  2026-11; `to_kind = 'cogs'`, `POST /api/materials/furn/eski`).
+--  25.09–12.11 oralig'ida furnitura ombordan chiqqan, lekin yuk xatiga
+--  biriktirish hali yo'q edi: qoldiq kamaymagan va tannarxga tushmagan.
+--  Qaysi mahsulotniki ekani noma'lum — shuning uchun konver ham,
+--  buyurtma ham emas, OY bo'yicha tannarxga (`moved_on` oyi) alohida
+--  qator bo'lib tushadi (`v_cogs_lines`, manba `furn_eski`).
+ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_to_kind_check;
+ALTER TABLE material_moves ADD CONSTRAINT material_moves_to_kind_check
+  CHECK (to_kind IN ('warehouse', 'supplier', 'order', 'unit', 'writeoff',
+                     'opening', 'cogs'));
+
 --  ★ QAYSI HUJJAT — `doc_id` YONIDA `doc_kind`. Ustun boshidanoq
 --  hujjat uchun ajratilgan edi («talabnoma, furnitura yig'imi yoki
 --  kirim»), lekin qaysi JADVALNIKI ekani yozilmagan: talabnoma ham,
@@ -1548,7 +1560,7 @@ WITH chegara AS (
         LEFT JOIN ortacha o ON o.place_id = mv.from_id
                            AND o.material_id = mv.material_id
                            AND mv.from_kind = 'warehouse'
-       WHERE mv.status = 'ok' AND mv.to_kind IN ('unit', 'order')),
+       WHERE mv.status = 'ok' AND mv.to_kind IN ('unit', 'order', 'cogs')),
     raqam AS (
       SELECT u.conveyor_no, SUM(n.summa) AS summa
         FROM narxli n JOIN production_units u ON u.id = n.to_id
@@ -1594,7 +1606,13 @@ UNION ALL
 SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
        n.summa, 'furnitura', NULL
   FROM narxli n JOIN orders o ON o.id = n.to_id
- WHERE n.to_kind = 'order' AND o.status = 'shipped' AND o.shipped_on IS NOT NULL;
+ WHERE n.to_kind = 'order' AND o.status = 'shipped' AND o.shipped_on IS NOT NULL
+UNION ALL
+--  eski furnitura chiqimi — mahsuloti noma'lum, chiqqan OYINING tannarxi
+SELECT date_trunc('month', n.moved_on)::date, NULL, NULL, NULL,
+       n.summa, 'furn_eski', NULL
+  FROM narxli n
+ WHERE n.to_kind = 'cogs';
 
 DROP VIEW IF EXISTS v_pl_month CASCADE;
 CREATE VIEW v_pl_month AS
@@ -1659,12 +1677,17 @@ UNION ALL
 --  Sotib olingan mahsulot (matras) — `buy_price`: material sarfi yo'q.
 --  Yuk xatiga yozilgan furnitura (`to_kind = 'order'`) — buyurtma
 --  chiqqan oyda, o'sha MAHSULOTNING turkumiga (`product_id`).
+--  Eski furnitura chiqimi (`manba = 'furn_eski'`) turkumga bo'linmaydi
+--  — alohida qator (zavod qarori, 2026-11).
 SELECT t.pl_month, 'cogs', 'TANNARX', 'Tannarx', -1, NULL::int,
-       COALESCE(sc.name, 'Turkumsiz')::text, SUM(t.amount)::numeric(16,2),
-       COUNT(*)::int, COALESCE(sc.sort, 99)::int
+       COALESCE(sc.name, CASE WHEN t.manba = 'furn_eski'
+                              THEN 'Furnitura (eski chiqim)' ELSE 'Turkumsiz' END)::text,
+       SUM(t.amount)::numeric(16,2),
+       COUNT(*)::int,
+       COALESCE(sc.sort, CASE WHEN t.manba = 'furn_eski' THEN 98 ELSE 99 END)::int
   FROM v_cogs_lines t
   LEFT JOIN products p          ON p.id = t.product_id
   LEFT JOIN product_groups g    ON g.id = p.group_id
   LEFT JOIN sales_categories sc ON sc.code = g.sales_category
  WHERE t.amount IS NOT NULL
- GROUP BY t.pl_month, COALESCE(sc.name, 'Turkumsiz'), COALESCE(sc.sort, 99);
+ GROUP BY 1, 7, 10;

@@ -499,7 +499,8 @@ const son = (v) => Number(v).toLocaleString('ru-RU',
 //  Arra ombori» degan qator paydo bo'lardi va u hech narsa
 //  anglatmasdi.
 const TOMON = { supplier: "ta'minotchi", order: 'buyurtma', unit: 'konver',
-                writeoff: 'hisobdan chiqarildi', opening: "boshlang'ich qoldiq" };
+                writeoff: 'hisobdan chiqarildi', opening: "boshlang'ich qoldiq",
+                cogs: 'tannarxga (eski furnitura chiqimi)' };
 const tomon = (kind, nom) => nom ? esc(nom)
   : (TOMON[kind] || kind);
 //  «Qayerdan» ustunida turgan writeoff — sanoqda topilgani.
@@ -753,7 +754,8 @@ function drawMoves() {
   //  (izoh: modules/materials.js).
   const tegsaBoladi = (r) => boshqara() && !r.doc_kind
     && (r.from_kind === 'opening' || r.to_kind === 'unit'
-        || r.from_kind === 'writeoff' || r.to_kind === 'writeoff');
+        || r.from_kind === 'writeoff' || r.to_kind === 'writeoff'
+        || r.to_kind === 'cogs');
   const ochirsaBoladi = (r) => tegsaBoladi(r) && r.status === 'ok';
   const qaytsaBoladi  = (r) => tegsaBoladi(r) && r.status === 'cancelled';
   $('body').innerHTML = `<div style="overflow-x:auto"><table>
@@ -784,7 +786,7 @@ function drawMoves() {
 async function qoldiqOchir(id, kind, from) {
   const sarf = kind === 'unit';
   const tuz = kind === 'writeoff' || from === 'writeoff';
-  const nomi = sarf ? 'Konverga sarf'
+  const nomi = sarf ? 'Konverga sarf' : kind === 'cogs' ? 'Eski furnitura chiqimi'
              : tuz  ? "Qoldiq to'g'rilash" : "Boshlang'ich qoldiq";
   if (!confirm(`${nomi} qatori bekor qilinsinmi?`
              + '\nQoldiqdan chiqadi, tarixda esa qoladi.'))
@@ -808,7 +810,7 @@ const yop = () => { $('modalRoot').innerHTML = ''; };
 async function qoldiqQaytar(id, kind, from) {
   const sarf = kind === 'unit';
   const tuz = kind === 'writeoff' || from === 'writeoff';
-  const nomi = sarf ? 'Konverga sarf'
+  const nomi = sarf ? 'Konverga sarf' : kind === 'cogs' ? 'Eski furnitura chiqimi'
              : tuz  ? "Qoldiq to'g'rilash" : "Boshlang'ich qoldiq";
   if (!confirm(`${nomi} qatori tiklansinmi?`
              + '\nQoldiqqa qaytadi, sanasi va kim yozgani o\'zgarmaydi.'))
