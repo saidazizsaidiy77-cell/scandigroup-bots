@@ -451,7 +451,7 @@ const omborlar = (filtr) => ref.warehouses.filter(filtr || (() => true))
 //  xil shart (izoh: modules/warehouse.js) — ikki joyda boshqacha
 //  yozilsa bitta ombor bir ekranda zavodniki, boshqasida tsexniki
 //  bo'lib turardi.
-const zavodniki = (w) => !w.shop_id;
+const zavodniki = (w) => !w.shop_id && !w.is_toll;
 
 async function load() {
   const q = new URLSearchParams();
@@ -506,7 +506,7 @@ const son = (v) => Number(v).toLocaleString('ru-RU',
 //  anglatmasdi.
 const TOMON = { supplier: "ta'minotchi", order: 'buyurtma', unit: 'konver',
                 writeoff: 'hisobdan chiqarildi', opening: "boshlang'ich qoldiq",
-                cogs: 'tannarxga (eski chiqim)' };
+                cogs: 'tannarxga (eski chiqim)', toll: 'davalcha' };
 const tomon = (kind, nom) => nom ? esc(nom)
   : (TOMON[kind] || kind);
 //  «Qayerdan» ustunida turgan writeoff — sanoqda topilgani.

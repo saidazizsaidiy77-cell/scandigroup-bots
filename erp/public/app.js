@@ -607,6 +607,14 @@ const App = (() => {
       text: "Hujjat omborni to'ldiradi VA ta'minotchining qarzini oshiradi \u00b7 narx va valyuta hujjat bo'yicha",
       perm: ['materials.view', 'materials.manage', 'purchasing.view'] },
 
+    //  ★ DAVALCHA (zavod qarori, 2026-11; izoh: modules/davalcha.js):
+    //  xom ashyo bizniki, ishlab chiqaruvchi kazirok qilib qaytaradi.
+    { href: '/davalcha.html', mod: 'supply', nav: 'Davalcha',
+      title: 'Davalcha', lead: 'Ishlab chiqaruvchiga xom ashyo',
+      text: "Me'yor va ish haqi · kazirok qabul qilinadi, xom ashyo me'yor bo'yicha ayiriladi · qarzga faqat ish haqi",
+      perm: ['materials.view', 'materials.manage', 'purchasing.view',
+             'production.manage'] },
+
     //  ★ TALABNOMA — ZAVOD OMBORIDAN TSEXGA (zavod qarori, 2026-10).
     //  Alohida «Chiqim» bo'limi yozilmadi: zavoddan material faqat
     //  talabnoma bilan chiqadi, ya'ni ikkalasi BITTA narsa va ikki nom

@@ -14881,6 +14881,79 @@ test('ombordan tannarxga: zavod ombori, har oyga o\'z soni', async () => {
   await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
 });
 
+//  ★ DAVALCHA (zavod qarori, 2026-11): xom ashyo ishlab chiqaruvchiga
+//  faqat administrator ko'chiradi; qabulda me'yor bo'yicha ayiriladi,
+//  kazirok xom ashyo + ish haqi narxida kiradi, qarzga faqat ish haqi.
+test('davalcha: berish, qabul, qarz va bekor qilish', async () => {
+  const { db } = require('../db');
+  const xom = (await H.id(`SELECT id FROM warehouses WHERE code = 'XOM'`)).id;
+  await db.query(`UPDATE warehouses SET is_active = TRUE WHERE code = 'XOM'`);
+  const dv = (await H.id(`SELECT id FROM warehouses WHERE code = 'DAVAL' AND is_toll`)).id;
+  const iso = (await H.id(`INSERT INTO materials (name, uom) VALUES ('Sinov Neksus Iso', 'kg') RETURNING id`)).id;
+  const th = (await H.id(`INSERT INTO materials (name, uom) VALUES ('Sinov Neksus TH01', 'kg') RETURNING id`)).id;
+  const sup = (await H.id(`INSERT INTO suppliers (name) VALUES ('Sinov davalchi') RETURNING id`)).id;
+  for (const [m, pr] of [[iso, 3], [th, 5]])
+    await db.query(
+      `INSERT INTO material_moves (material_id, from_kind, to_kind, to_id, qty, moved_on, ccy, price)
+       VALUES ($1, 'opening', 'warehouse', $2, 100, '2026-11-01', 'USD', $3)`, [m, xom, pr]);
+
+  //  Kirim va talabnoma manbasida DAVAL yo'q
+  const ref = (await admin('GET', '/api/materials/ref')).body;
+  assert.ok(!ref.factory_warehouses.some((w) => w.id === dv), 'talabnoma manbasida yo\'q');
+
+  //  Ko'chirish: xom ashyo mudiri chiqara olmaydi, administrator chiqaradi
+  const d = await admin('POST', '/api/materials/requests', {
+    kind: 'move', from_warehouse_id: xom, to_warehouse_id: dv,
+    items: [{ material_id: iso, qty: 50 }, { material_id: th, qty: 50 }] });
+  assert.equal(d.status, 200, d.text);
+  const xomX = await xodim('Sinov davalcha xom', 'xom_ombor');
+  assert.equal((await xomX('POST', `/api/materials/requests/${d.body.id}/done`, {})).status, 403);
+  const ok = await admin('POST', `/api/materials/requests/${d.body.id}/done`, {});
+  assert.equal(ok.status, 200, ok.text);
+
+  //  Me'yor: kazirok nomi bilan yaratiladi
+  const n = await admin('PUT', '/api/davalcha/product', { name: 'Sinov Sultan kazirok', rate: 10,
+    norms: [{ material_id: iso, qty: 2.05 }, { material_id: th, qty: 2.05 }] });
+  assert.equal(n.status, 200, n.text);
+  const kaz = n.body.material_id;
+
+  //  Yetmasa saqlanmaydi
+  const kop = await admin('POST', '/api/davalcha/receipts', { supplier_id: sup, warehouse_id: xom,
+    items: [{ material_id: kaz, qty: 30 }] });
+  assert.equal(kop.status, 400);
+  assert.match(kop.body.error, /yetmaydi/);
+
+  const balOldin = Number((await H.id(`SELECT balance FROM v_supplier_debt WHERE id = $1`, [sup])).balance);
+  const q = await admin('POST', '/api/davalcha/receipts', { supplier_id: sup, warehouse_id: xom,
+    doc_on: '2026-11-20', items: [{ material_id: kaz, qty: 10 }] });
+  assert.equal(q.status, 200, q.text);
+  assert.match(q.body.doc_no, /^DV\d{2}-\d{4}$/);
+  assert.equal(q.body.amount, 100);                       // ish haqi 10 × 10
+  assert.equal(q.body.raw_amount, 164);                   // 20,5×3 + 20,5×5
+  const st = async (w, m) => Number((await H.id(`SELECT COALESCE(SUM(qty),0) AS q FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [w, m])).q);
+  assert.equal(await st(dv, iso), 29.5);
+  assert.equal(await st(dv, th), 29.5);
+  assert.equal(await st(xom, kaz), 10);
+  const narx = Number((await H.id(`SELECT price FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [xom, kaz])).price);
+  assert.equal(narx, 26.4, 'tannarx = (164 + 100) / 10');
+  const bal = Number((await H.id(`SELECT balance FROM v_supplier_debt WHERE id = $1`, [sup])).balance);
+  assert.equal(bal - balOldin, 100, 'qarzga faqat ish haqi');
+  const led = (await H.id(`SELECT COALESCE(SUM(credit - debit), 0) AS s FROM v_supplier_ledger
+    WHERE supplier_id = $1`, [sup])).s;
+  assert.equal(Number(led), bal, 'lenta balans bilan bir xil');
+
+  //  Bekor qilish — hammasi qaytadi
+  const b = await admin('POST', `/api/davalcha/receipts/${q.body.id}/cancel`, { note: 'sinov' });
+  assert.equal(b.status, 200, b.text);
+  assert.equal(await st(dv, iso), 50);
+  assert.equal(await st(xom, kaz), 0);
+  assert.equal(Number((await H.id(`SELECT balance FROM v_supplier_debt WHERE id = $1`, [sup])).balance), balOldin);
+
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = ANY($1)`, [[iso, th, kaz]]);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

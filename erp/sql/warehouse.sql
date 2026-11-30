@@ -124,6 +124,20 @@ UPDATE warehouses SET perm = 'materials.view'
 UPDATE warehouses SET perm = NULL
  WHERE code IN ('TM', 'VITR-ABU', 'VITR-PALMA', 'VITR-ARCA');
 
+-- ★ ISHLAB CHIQARUVCHIDA — DAVALCHA (zavod qarori, 2026-11; izoh:
+-- sql/materials.sql, «DAVALCHA»). Xom ashyo (Neksus) tashqi ishlab
+-- chiqaruvchiga beriladi va u kazirok qilib qaytaradi. Berilgan xom
+-- ashyo BIZNIKI, lekin bizning javonda emas — shuning uchun alohida
+-- ombor: «ishlab chiqaruvchida qancha qoldi» degan savolga javob shu.
+-- `is_toll` uni zavod omborlaridan AJRATADI: kirim, talabnoma manbasi
+-- va «Zavod omborlari» guruhiga tushmaydi.
+ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_toll BOOLEAN NOT NULL DEFAULT FALSE;
+INSERT INTO warehouses (code, name, kind, note, is_active, sort) VALUES
+  ('DAVAL', 'Ishlab chiqaruvchida', 'material',
+   'Davalcha: ishlab chiqaruvchiga berilgan xom ashyo', TRUE, 30)
+ON CONFLICT (code) DO NOTHING;
+UPDATE warehouses SET is_toll = TRUE, perm = 'materials.view' WHERE code = 'DAVAL';
+
 -- Bir paytlar men bu yerga misol tariqasida aytilgan omborlarni
 -- ro'yxat deb yozib qo'ygandim. Ular o'chiriladi — bir marta, bayroq
 -- bilan: keyin shu nom bilan haqiqiy ombor ochilsa, navbatdagi deploy

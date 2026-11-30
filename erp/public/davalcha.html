@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Davalcha · ZELTA ERP</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230c0d0f%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23c9a227%27/%3E%3C/svg%3E">
+<!-- Telefonga o'rnatiladigan ilova: bosh ekranda ZELTA belgisi, brauzer
+     paneli ko'rinmaydi. Oddiy havola bo'lib ochilishi ham buzilmaydi. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f3f2ef">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ZELTA">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js"></script>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand"><span class="dot"></span><h1>Davalcha</h1></div>
+  <div class="row" id="erpUser"></div>
+</div>
+
+
+<!--  ★ DAVALCHA (zavod qarori, 2026-11; izoh: modules/davalcha.js).
+      Xom ashyo bizniki: ishlab chiqaruvchi kazirok qilib qaytaradi va
+      unga faqat donabay ish haqi to'lanadi. -->
+<div class="card" style="margin-bottom:16px">
+  <p class="muted" style="font-size:13px">
+    <b>1.</b> Xom ashyo «Ishlab chiqaruvchida» omboriga <b>ko'chiriladi</b>
+    (Talabnoma → Ko'chirish, faqat administrator). <b>2.</b> Kazirok kelganda
+    <b>qabul hujjati</b> yoziladi: xom ashyo me'yor bo'yicha ayiriladi, kazirok
+    omborga kiradi (tannarxi = xom ashyo + ish haqi), ishlab chiqaruvchining
+    qarziga <b>faqat ish haqi</b> qo'shiladi. <b>3.</b> Ortgani xuddi shu yo'l
+    bilan qaytariladi. To'lov — kassadan, «Ta'minotchilarga to'lov».</p>
+</div>
+
+<div class="grid g2" style="margin-bottom:16px">
+  <div class="card"><h2 id="dvNom">Ishlab chiqaruvchida</h2><div id="stock"></div></div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2>Me'yor va ish haqi</h2>
+      <button id="btnNorm" onclick="normOch()">+ Kazirok</button></div>
+    <div id="norms"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <h2>Qabul hujjatlari</h2>
+    <div class="row" style="gap:8px">
+      <input type="date" id="fFrom" onchange="loadDocs()">
+      <input type="date" id="fTo" onchange="loadDocs()">
+      <button class="primary" id="btnQabul" onclick="qabulOch()">+ Qabul hujjati</button>
+    </div>
+  </div>
+  <div id="docs"></div>
+</div>
+<div id="modalRoot"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const usd = (v) => v == null ? '—' : Number(v).toLocaleString('ru-RU',
+  { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/ /g, ' ');
+const son = (v) => Number(Number(v).toFixed(3)).toLocaleString('ru-RU').replace(/ /g, ' ');
+const kun = (d) => d ? String(d).slice(0, 10).split('-').reverse().join('.') : '';
+function toast(msg, bad) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (bad ? ' bad' : '');
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), bad ? 6000 : 2600);
+}
+const yop = () => { $('modalRoot').innerHTML = ''; };
+let d = { products: [], stock: [], materials: [], suppliers: [], warehouses: [] };
+const boshqara = () => App.can('materials.manage', 'production.manage');
+
+async function load() {
+  d = await App.api('/api/davalcha');
+  $('btnNorm').style.display = boshqara() ? '' : 'none';
+  $('btnQabul').style.display = boshqara() ? '' : 'none';
+  $('dvNom').textContent = d.daval ? d.daval.name : 'Ishlab chiqaruvchida';
+  $('stock').innerHTML = d.stock.length ? `<table><thead><tr><th>Xom ashyo</th>
+      <th class="num">Qoldiq</th><th class="num">Summa, $</th></tr></thead><tbody>
+      ${d.stock.map((s) => `<tr><td>${esc(s.material)}</td>
+        <td class="num ${Number(s.qty) < 0 ? 'late' : ''}">${son(s.qty)} ${esc(s.uom || '')}</td>
+        <td class="num">${usd(s.amount)}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="muted">Ishlab chiqaruvchida xom ashyo yo\'q</p>';
+  const faol = d.products.filter((p) => p.active);
+  $('norms').innerHTML = faol.length ? `<table><thead><tr><th>Kazirok</th>
+      <th>1 donaga</th><th class="num">Ish haqi, $</th><th></th></tr></thead><tbody>
+      ${faol.map((p) => `<tr><td><b>${esc(p.name)}</b></td>
+        <td class="muted" style="font-size:12px">${p.norms.map((n) =>
+          `${esc(n.material)} ${son(n.qty)} ${esc(n.uom || '')}`).join('<br>')}</td>
+        <td class="num"><b>${usd(p.rate)}</b></td>
+        <td class="num">${boshqara() ? `<button onclick="normOch(${p.material_id})">✎</button>
+          <button onclick="normOl(${p.material_id})">×</button>` : ''}</td></tr>`).join('')}
+      </tbody></table>` : '<p class="muted">Me\'yor yozilmagan — «+ Kazirok» bilan qo\'shing</p>';
+  await loadDocs();
+}
+
+async function loadDocs() {
+  const q = new URLSearchParams();
+  if ($('fFrom').value) q.set('from', $('fFrom').value);
+  if ($('fTo').value) q.set('to', $('fTo').value);
+  const { rows } = await App.api('/api/davalcha/receipts?' + q);
+  $('docs').innerHTML = `<table><thead><tr><th>Sana</th><th>Hujjat</th>
+    <th>Ishlab chiqaruvchi</th><th>Nima keldi</th><th>Qayerga</th>
+    <th class="num">Xom ashyo, $</th><th class="num">Ish haqi, $</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr style="${r.status !== 'ok' ? 'opacity:.5' : ''}">
+      <td>${kun(r.doc_on)}</td><td><b>${esc(r.doc_no)}</b>
+        ${r.status !== 'ok' ? `<div class="tag bad">bekor · ${esc(r.cancel_note || '')}</div>` : ''}</td>
+      <td>${esc(r.supplier)}</td>
+      <td style="font-size:13px">${r.items.map((x) => `${esc(x.material)} — ${son(x.qty)} ta`
+        + ` <span class="muted">× ${usd(x.rate)} $</span>`).join('<br>')}
+        ${r.note ? `<div class="izoh">${esc(r.note)}</div>` : ''}</td>
+      <td class="muted">${esc(r.warehouse)}</td>
+      <td class="num">${usd(r.raw_amount)}</td><td class="num"><b>${usd(r.amount)}</b></td>
+      <td class="num">${r.status === 'ok' && boshqara()
+        ? `<button onclick="bekor(${r.id}, '${esc(r.doc_no)}')">×</button>` : ''}</td></tr>`).join('')
+    || '<tr><td colspan="8" class="muted">Hujjat yo\'q</td></tr>'}</tbody></table>`;
+}
+
+// ───────────────────────────── ME'YOR
+let nQator = [];
+function normOch(id) {
+  const p = d.products.find((x) => x.material_id === id);
+  nQator = p ? p.norms.map((n) => ({ material_id: n.material_id, qty: n.qty }))
+             : [{ material_id: '', qty: '' }, { material_id: '', qty: '' }];
+  const mats = d.materials.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  $('modalRoot').innerHTML = `
+    <div class="overlay" onclick="if(event.target===this)yop()">
+      <div class="modal" style="max-width:620px">
+        <div class="row" style="justify-content:space-between;margin-bottom:14px">
+          <h1>${p ? esc(p.name) : 'Yangi kazirok'}</h1><button onclick="yop()">Yopish</button></div>
+        ${p ? '' : `<label>Kazirok (spravochnikdan yoki yangi nom)</label>
+          <input id="nNom" list="nMats" placeholder="masalan: Sultan kazirok">
+          <datalist id="nMats">${d.materials.map((m) => `<option value="${esc(m.name)}">`).join('')}</datalist>`}
+        <label style="margin-top:10px">Ish haqi, 1 dona uchun, $</label>
+        <input id="nRate" type="number" step="0.01" min="0" value="${p ? Number(p.rate) : ''}">
+        <label style="margin-top:10px">Xom ashyo me'yori — 1 donaga</label>
+        <div id="nRows"></div>
+        <button style="margin-top:6px" onclick="nQator.push({material_id:'',qty:''});nChiz()">+ xom ashyo</button>
+        <div><button class="primary" id="nSave" style="margin-top:14px" onclick="normSaqla(${p ? p.material_id : 'null'})">Saqlash</button></div>
+      </div></div>`;
+  window._mats = mats;
+  nChiz();
+}
+function nChiz() {
+  $('nRows').innerHTML = nQator.map((q, i) => `<div class="row" style="gap:8px;margin-top:6px">
+    <select style="flex:1" onchange="nQator[${i}].material_id=this.value">
+      <option value="">— xom ashyo —</option>${window._mats}</select>
+    <input type="number" step="any" min="0" style="width:110px" placeholder="kg"
+      value="${q.qty === '' ? '' : Number(q.qty)}" oninput="nQator[${i}].qty=this.value">
+    <button onclick="nQator.splice(${i},1);nChiz()">×</button></div>`).join('');
+  [...$('nRows').querySelectorAll('select')].forEach((s, i) => { s.value = nQator[i].material_id; });
+}
+async function normSaqla(id) {
+  const body = { material_id: id, rate: $('nRate').value,
+                 norms: nQator.filter((q) => q.material_id && Number(q.qty) > 0) };
+  if (!id) {
+    const nom = $('nNom').value.trim();
+    const m = d.materials.find((x) => x.name.toLowerCase() === nom.toLowerCase());
+    if (m) body.material_id = m.id; else body.name = nom;
+  }
+  if ($('nRate').value === '') return toast('Ish haqini yozing', true);
+  $('nSave').disabled = true;
+  try { await App.api('/api/davalcha/product', { method: 'PUT', body }); yop(); await load(); }
+  catch (e) { toast(e.message, true); $('nSave').disabled = false; }
+}
+async function normOl(id) {
+  if (!confirm("Kazirok ro'yxatdan olib tashlansinmi? Eski hujjatlarga tegilmaydi.")) return;
+  try { await App.api('/api/davalcha/product/' + id, { method: 'DELETE' }); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ───────────────────────────── QABUL
+let qQator = [];
+function qabulOch() {
+  const faol = d.products.filter((p) => p.active);
+  if (!faol.length) return toast("Avval me'yor yozing («+ Kazirok»)", true);
+  qQator = faol.map((p) => ({ p, qty: '' }));
+  $('modalRoot').innerHTML = `
+    <div class="overlay" onclick="if(event.target===this)yop()">
+      <div class="modal" style="max-width:760px">
+        <div class="row" style="justify-content:space-between;margin-bottom:14px">
+          <h1>Qabul hujjati — kazirok keldi</h1><button onclick="yop()">Yopish</button></div>
+        <div class="grid g3" style="gap:10px">
+          <div><label>Ishlab chiqaruvchi</label><select id="qSup"><option value="">— tanlang —</option>
+            ${d.suppliers.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+          <div><label>Qaysi omborga</label><select id="qWh">
+            ${d.warehouses.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></div>
+          <div><label>Sana</label><input id="qOn" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        </div>
+        <table style="margin-top:12px"><thead><tr><th>Kazirok</th><th class="num">Ish haqi, $</th>
+          <th class="num">Keldi, dona</th></tr></thead><tbody>
+          ${qQator.map((q, i) => `<tr><td><b>${esc(q.p.name)}</b></td><td class="num">${usd(q.p.rate)}</td>
+            <td class="num"><input type="number" step="any" min="0" style="width:100px"
+              oninput="qQator[${i}].qty=this.value;qHisob()"></td></tr>`).join('')}
+        </tbody></table>
+        <div id="qHis" style="margin-top:12px"></div>
+        <label style="margin-top:10px">Izoh</label><input id="qNote">
+        <button class="primary" id="qSave" style="margin-top:14px" onclick="qabulSaqla()">Saqlash</button>
+      </div></div>`;
+  qHisob();
+}
+function qHisob() {
+  const kerak = new Map(); let ish = 0;
+  for (const q of qQator) {
+    const n = Number(q.qty); if (!(n > 0)) continue;
+    ish += n * Number(q.p.rate);
+    for (const m of q.p.norms) {
+      const k = kerak.get(m.material_id) || { nom: m.material, uom: m.uom, qty: 0 };
+      k.qty += n * Number(m.qty); kerak.set(m.material_id, k);
+    }
+  }
+  const bor = (id) => Number((d.stock.find((s) => s.material_id === id) || {}).qty || 0);
+  $('qHis').innerHTML = kerak.size ? `<table><thead><tr><th>Me'yor bo'yicha ayiriladi</th>
+      <th class="num">Kerak</th><th class="num">Ishlab chiqaruvchida</th></tr></thead><tbody>
+      ${[...kerak].map(([id, k]) => `<tr><td>${esc(k.nom)}</td><td class="num">${son(k.qty)} ${esc(k.uom || '')}</td>
+        <td class="num ${k.qty > bor(id) + 0.0005 ? 'late' : ''}">${son(bor(id))}</td></tr>`).join('')}
+      </tbody></table><p style="margin-top:8px">Ish haqi (qarzga): <b>${usd(ish)} $</b></p>` : '';
+}
+async function qabulSaqla() {
+  const items = qQator.filter((q) => Number(q.qty) > 0)
+    .map((q) => ({ material_id: q.p.material_id, qty: Number(q.qty) }));
+  if (!$('qSup').value) return toast('Ishlab chiqaruvchini tanlang', true);
+  if (!items.length) return toast('Soni yozilmagan', true);
+  $('qSave').disabled = true;
+  try {
+    const r = await App.api('/api/davalcha/receipts', { method: 'POST', body: {
+      supplier_id: $('qSup').value, warehouse_id: $('qWh').value, doc_on: $('qOn').value,
+      note: $('qNote').value, items } });
+    toast(`${r.doc_no} saqlandi · ish haqi ${usd(r.amount)} $`);
+    yop(); await load();
+  } catch (e) { toast(e.message, true); $('qSave').disabled = false; }
+}
+async function bekor(id, no) {
+  const note = prompt(`${no} bekor qilinsinmi? Sababini yozing:`);
+  if (!note) return;
+  try { await App.api(`/api/davalcha/receipts/${id}/cancel`, { method: 'POST', body: { note } }); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+App.start(load, 'materials.view', 'materials.manage', 'purchasing.view', 'production.manage');
+</script>
+</body>
+</html>

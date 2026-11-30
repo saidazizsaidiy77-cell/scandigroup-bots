@@ -124,7 +124,7 @@ router.get('/list', need(...READ), wrap(async (req, res) => {
     //  modulidagi bilan AYNAN bir xil (`/api/materials/ref`) — aks
     //  holda bitta ombor ikki ekranda ikki xil javob berardi.
     db.query(`SELECT w.id, w.code, w.name, w.kind, w.note, w.is_active,
-                     w.shop_id, s.name AS shop_name
+                     w.shop_id, w.is_toll, s.name AS shop_name
                 FROM warehouses w
                 LEFT JOIN shops s ON s.id = w.shop_id
                WHERE COALESCE(w.perm, 'warehouse.view') = ANY($1::text[])
@@ -162,7 +162,10 @@ router.get('/list', need(...READ), wrap(async (req, res) => {
   //
   //  Uchta savol, uchta guruh: nima SOTILADI, zavodga nima KELADI va
   //  tsexda nima TURIBDI.
+  //  Davalcha ombori (izoh: sql/warehouse.sql) — xom ashyo bizniki,
+  //  lekin ishlab chiqaruvchining qo'lida: zavod ombori emas.
   const guruh = (w) => w.kind === 'fg' ? { kod: 'fg', nom: 'Tayyor mahsulot' }
+    : w.is_toll ? { kod: 'toll', nom: 'Ishlab chiqaruvchida' }
     : w.shop_id ? { kod: 'tsex', nom: 'Tsex omborlari' }
                 : { kod: 'zavod', nom: 'Zavod omborlari' };
 
