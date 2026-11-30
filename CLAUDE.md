@@ -557,11 +557,11 @@ o'sha zahoti omborga o'tkazadigan tuzatish bor:
 qabul qilish EMAS: marshrut bo'ylab haydab chiqarish yolg'on harakat
 yozardi, o'chirib qayta kiritish esa konveyer raqamini yo'qotardi.
 Turgan bo'limi saqlanadi, shuning uchun ombordan qaytarilsa o'z joyiga
-qaytadi. **Jurnaldagi tugma (🏠) FAQAT BOSHLANMAGAN konverda** (zavod
-qarori, 2026-11; `FIX_TO_WAREHOUSE`, `boshlanmagan(r)`,
-`public/jurnal.html`): omborda turgan mahsulot adashib ishlab
-chiqarishga kiritilib qolganda (V-018). Yo'lda yurgan konverda
-chizilmaydi — bexosdan bosilsa uni marshrutdan olib chiqib ketardi.
+qaytadi. **Jurnaldagi tugma (🏠) yashirilgan** — kerak bo'lganda bir
+martalik yoqiladi (`public/jurnal.html` dagi `FIX_TO_WAREHOUSE` →
+`true`), ish tugagach yana `false` (2026-11, V-018 shunday tuzatildi).
+Yoqilganda ham faqat BOSHLANMAGAN konverda chiziladi
+(`boshlanmagan(r)`): yo'lda yurganini marshrutdan olib chiqib ketardi.
 
 **Ombor tarixida KIM ustuni** — kirimda kim qabul qilgan, chiqimda kim
 chiqargan (`production_units.fg_by` va `ship_by`, ko'chirishda esa

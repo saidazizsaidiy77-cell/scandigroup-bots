@@ -169,12 +169,9 @@ const deb = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
 //  Qaytarish uchun — shu qatorda `true`, boshqa hech narsaga tegilmaydi.
 //  API va uning testi joyida: `POST /api/units/:id/to-warehouse`.
 //
-//  ★ QAYTA YOQILDI — FAQAT BOSHLANMAGAN KONVERDA (zavod qarori,
-//  2026-11). Omborda turgan mahsulot adashib ishlab chiqarishga
-//  kiritilib qolgan (V-018). Hech bir bo'limga kirmagan konverni
-//  omborga o'tkazish hech qanday harakat yozuvini buzmaydi; yo'lda
-//  yurgan konverda esa tugma chizilmaydi.
-const FIX_TO_WAREHOUSE = true;
+//  Kerak bo'lsa (masalan V-018, 2026-11) bir martalik yoqiladi va ish
+//  tugagach yana o'chiriladi; tugma faqat BOSHLANMAGAN konverda chiziladi.
+const FIX_TO_WAREHOUSE = false;
 
 //  Tayyor mahsulot omborlari — o'sha tugma uchun (izoh: `toWarehouse`).
 let fgHouses = [];
