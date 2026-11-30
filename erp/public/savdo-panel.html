@@ -357,6 +357,11 @@ async function cmLoad() {
   if (!$('cmMon').value) $('cmMon').value = cmD.cur_from.slice(0, 7);
   cmChiz();
 }
+// Ustun nomi — OY NOMI (zavod qarori, 2026-11); oy tugamagan bo'lsa kunlari bilan.
+const CM_OY = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun',
+  'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+const cmOy = (from, to) => CM_OY[+from.slice(5, 7) - 1]
+  + (cmD.qisman ? ` ${+from.slice(8, 10)}–${+to.slice(8, 10)}` : '');
 function cmSar(k) { cmSort === k ? (cmDir = -cmDir) : (cmSort = k, cmDir = k === 'farq' ? 1 : -1); cmChiz(); }
 function cmChiz() {
   if (!cmD) return;
@@ -396,8 +401,8 @@ function cmChiz() {
   const J = list.reduce((a, r) => ({ c: a.c + r.c, p: a.p + r.p, pf: a.pf + r.pf }), { c: 0, p: 0, pf: 0 });
   const jf = J.c - J.p;
   $('cmTab').innerHTML = `<thead><tr>${th('name', 'Mijoz')}<th>Menejer</th>
-      ${th('prev', "O'tgan oy", 'num')}${th('cur', 'Shu oy', 'num')}${th('farq', 'Farq', 'num')}
-      ${cmD.qisman ? th('pf', "O'tgan oy jami", 'num') : ''}</tr></thead>
+      ${th('prev', cmOy(cmD.prev_from, cmD.prev_to), 'num')}${th('cur', cmOy(cmD.cur_from, cmD.cur_to), 'num')}${th('farq', 'Farq', 'num')}
+      ${cmD.qisman ? th('pf', CM_OY[+cmD.prev_from.slice(5, 7) - 1] + ' jami', 'num') : ''}</tr></thead>
     <tbody>${list.map((r) => `<tr>
       <td><b>${esc(r.customer)}</b></td><td class="muted">${esc(r.manager || '—')}</td>
       <td class="num">${pul(r.p)}</td><td class="num">${pul(r.c)}</td>

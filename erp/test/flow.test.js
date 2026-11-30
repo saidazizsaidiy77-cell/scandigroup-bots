@@ -11126,6 +11126,13 @@ test('omborlar aro material ko\'chiriladi', async () => {
   assert.equal(ozi.status, 400, ozi.text);
   assert.match(ozi.body.error, /bir xil ombor/);
 
+  //  ── FAQAT ADMINISTRATOR (zavod qarori, 2026-11) ──────────────────
+  const xomX = await xodim('Sinov kochirish xom', 'xom_ombor');
+  const kYoq = await xomX('POST', '/api/materials/requests', {
+    kind: 'move', from_warehouse_id: xom, to_warehouse_id: mdf,
+    items: [{ material_id: mat, qty: 1 }] });
+  assert.equal(kYoq.status, 403, kYoq.text);
+
   //  ── HUJJAT YOZILADI ─────────────────────────────────────────────
   const zayOldin = Number((await H.id(
     `SELECT COUNT(*)::int AS n FROM mat_orders`)).n);
@@ -11167,14 +11174,13 @@ test('omborlar aro material ko\'chiriladi', async () => {
   assert.equal(await qoldiq(xom), 30, 'manbadan ayrildi');
   assert.equal(await qoldiq(mdf), 20, 'manzilga qo\'shildi');
 
-  //  ── DOIRA CHEGARA: tsex boshlig'iga zavod ombori yopiq ──────────
+  //  ── TSEX BOSHLIG'IGA HAM YOPIQ: ko'chirish faqat administratorda ──
   //  Uning yo'li TALABNOMA, ko'chirish emas.
   const usta = H.api(base, await H.sessionFor('Korpus ustasi'));
   const yoq = await usta('POST', '/api/materials/requests', {
     kind: 'move', from_warehouse_id: xom, to_warehouse_id: mdf,
     items: [{ material_id: mat, qty: 5 }] });
-  assert.equal(yoq.status, 400, yoq.text);
-  assert.match(yoq.body.error, /doirangizda emas/);
+  assert.equal(yoq.status, 403, yoq.text);
 
   //  ── QOLDIQ KALITI: yoqilganda qoldiqdan ko'p ko'chirilmaydi ─────
   await db.query(

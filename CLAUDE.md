@@ -3742,6 +3742,9 @@ qabul qilingan qaytarish. **Oy tugamagan bo'lsa TENG KUNLAR**
 butun o'tgan oy alohida ustunda — aks holda oy boshida har mijoz
 «tushgan» ko'rinardi. Doira dashboard bilan bir xil. Test «shu oy»
 ustunini mustaqil SQL bilan solishtiradi.
+Ustun nomlari OY NOMI bilan («Oktabr 1–30» · «Noyabr 1–30» · «Oktabr
+jami»; to'liq oyda faqat nomi) — «o'tgan oy / shu oy» qaysi oy ekanini
+aytmasdi.
 
 **★ KPI SAHIFASIDA HAM — TANLANGAN OY BO'YICHA** (zavod qarori,
 2026-11; `GET /api/sales/kpi/umumiy?mon=`, `/savdo-kpi.html`). Shu blok
@@ -5355,6 +5358,11 @@ Menyu havolasi endi `?tab=` ni ham oladi va qaysi qator «yoniq» ekani
 shundan chiqadi (`shuSahifa`, `public/app.js`): manzil bir xil VA
 havoladagi har parametr joriy manzilda ham shunday bo'lsa. `?m=`
 tekshirilmaydi — u qaysi BO'LIMDAN kirilganini aytadi, sahifani emas.
+
+**★ OMBORLAR ARO MATERIAL KO'CHIRISH — FAQAT ADMINISTRATOR** (zavod
+qarori, 2026-11; `POST /api/materials/requests`, `kind = 'move'`).
+Talabnoma va qaytarish eskicha; «Ko'chirish» tugmasi boshqa xodimga
+chizilmaydi, server ham 403 beradi (`sales.fix` — faqat administratorda).
 
 **★ MATERIALLAR SPRAVOCHNIGI — MA'LUMOTNOMALARDA.** U kundalik ish
 emas: material bir marta kiritiladi va keyin faqat nomi tuzatiladi —
