@@ -1608,10 +1608,13 @@ SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
   FROM narxli n JOIN orders o ON o.id = n.to_id
  WHERE n.to_kind = 'order' AND o.status = 'shipped' AND o.shipped_on IS NOT NULL
 UNION ALL
---  eski furnitura chiqimi — mahsuloti noma'lum, chiqqan OYINING tannarxi
+--  eski furnitura chiqimi va tsex omboridan tannarxga — mahsuloti
+--  noma'lum, chiqqan OYINING tannarxi; manba ombordan: Furnitura ombori
+--  `furn_eski`, qolgani (tsex ombori) `tsex_eski`.
 SELECT date_trunc('month', n.moved_on)::date, NULL, NULL, NULL,
-       n.summa, 'furn_eski', NULL
+       n.summa, CASE WHEN w.code = 'FURN' THEN 'furn_eski' ELSE 'tsex_eski' END, NULL
   FROM narxli n
+  LEFT JOIN warehouses w ON w.id = n.from_id
  WHERE n.to_kind = 'cogs';
 
 DROP VIEW IF EXISTS v_pl_month CASCADE;
@@ -1680,11 +1683,13 @@ UNION ALL
 --  Eski furnitura chiqimi (`manba = 'furn_eski'`) turkumga bo'linmaydi
 --  — alohida qator (zavod qarori, 2026-11).
 SELECT t.pl_month, 'cogs', 'TANNARX', 'Tannarx', -1, NULL::int,
-       COALESCE(sc.name, CASE WHEN t.manba = 'furn_eski'
-                              THEN 'Furnitura (eski chiqim)' ELSE 'Turkumsiz' END)::text,
+       COALESCE(sc.name, CASE t.manba WHEN 'furn_eski' THEN 'Furnitura (eski chiqim)'
+                                      WHEN 'tsex_eski' THEN 'Xom ashyo (tsex ombori)'
+                                      ELSE 'Turkumsiz' END)::text,
        SUM(t.amount)::numeric(16,2),
        COUNT(*)::int,
-       COALESCE(sc.sort, CASE WHEN t.manba = 'furn_eski' THEN 98 ELSE 99 END)::int
+       COALESCE(sc.sort, CASE t.manba WHEN 'furn_eski' THEN 98
+                                      WHEN 'tsex_eski' THEN 97 ELSE 99 END)::int
   FROM v_cogs_lines t
   LEFT JOIN products p          ON p.id = t.product_id
   LEFT JOIN product_groups g    ON g.id = p.group_id

@@ -1568,12 +1568,13 @@ router.post('/furn/eski', need('sales.fix'),
     //  qilinadi (qoldiq qaytadi) va hisob shu fayldan qayta quriladi —
     //  bitta tranzaksiyada, ko'rib chiqishda ham (u baribir qaytariladi).
     const qayta = req.query.qayta === '1';
+    //  Faqat Furnitura omborining eski chiqimi (tsex omborinikiga tegmaydi).
     const bor = Number((await client.query(
       `SELECT COUNT(*)::int AS n FROM material_moves
-        WHERE to_kind = 'cogs' AND status = 'ok'`)).rows[0].n);
+        WHERE to_kind = 'cogs' AND status = 'ok' AND from_id = $1`, [wh.id])).rows[0].n);
     if (bor && qayta)
       await client.query(`UPDATE material_moves SET status = 'cancelled'
-                           WHERE to_kind = 'cogs' AND status = 'ok'`);
+                           WHERE to_kind = 'cogs' AND status = 'ok' AND from_id = $1`, [wh.id]);
     const mats = (await client.query(`SELECT id, name, uom FROM materials`)).rows;
     const byNrm = new Map(mats.map((m) => [nrm(m.name), m]));
 
@@ -1662,6 +1663,77 @@ router.post('/furn/eski', need('sales.fix'),
                                   bekor_qilindi: qayta ? bor : 0 } }, client);
     await client.query('COMMIT');
     res.json({ ...javob, ok: true });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
+
+// ═══════════════════════════════════════ TSEX OMBORIDAN TANNARXGA
+//
+//  ★ ZAVOD QARORI (2026-11). Tsex omborlarida konverga biriktirilmagan
+//  xom ashyo qolgan: u ishlatilgan, lekin sarfi yozilmagan — qoldiq
+//  ortiqcha, tannarx kam. Administrator material va sonini tanlab
+//  chiqaradi; har qator OYLARGA TENG bo'linadi (standarti oktabr va
+//  noyabr, 50/50, oyning oxirgi kuni bilan) va `to_kind = 'cogs'` bo'lib
+//  foyda-zararda alohida «Xom ashyo (tsex ombori)» qatoriga tushadi.
+//  Narx — o'sha omborning o'rtacha kirim narxi; qoldiqdan ko'p
+//  chiqarilmaydi. Bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
+router.post('/tsex-cogs', need('sales.fix'), wrap(async (req, res) => {
+  const items = (Array.isArray(req.body.items) ? req.body.items : [])
+    .map((i) => ({ warehouse_id: Number(i.warehouse_id), material_id: Number(i.material_id),
+                   qty: Math.round(Number(i.qty) * 1000) / 1000 }))
+    .filter((i) => i.warehouse_id && i.material_id && i.qty > 0);
+  if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
+  const oylar = (Array.isArray(req.body.months) && req.body.months.length
+    ? req.body.months : ['2026-10', '2026-11'])
+    .filter((m) => /^\d{4}-\d{2}$/.test(m));
+  if (!oylar.length) return res.status(400).json({ error: "Oy noto'g'ri" });
+  const oxirgi = (m) => {
+    const [y, mm] = m.split('-').map(Number);
+    return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
+  };
+  const izoh = 'Tsex omboridan tannarxga' + (trim(req.body.note) ? ' — ' + trim(req.body.note) : '');
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const jami = {};
+    for (const it of items) {
+      const w = (await client.query(
+        `SELECT id, name FROM warehouses WHERE id = $1 AND kind = 'material'
+            AND COALESCE(owner_shop_id, shop_id) IS NOT NULL`, [it.warehouse_id])).rows[0];
+      if (!w) throw Object.assign(new Error('Faqat tsex omboridan'), { status: 400 });
+      const bor = Number((await client.query(
+        `SELECT qty FROM v_material_stock WHERE warehouse_id = $1 AND material_id = $2`,
+        [w.id, it.material_id])).rows[0]?.qty || 0);
+      if (it.qty > bor + 0.0005) {
+        const nom = (await client.query(`SELECT name FROM materials WHERE id = $1`,
+          [it.material_id])).rows[0]?.name;
+        throw Object.assign(new Error(`«${nom}» — ${w.name} da ${son(bor)} bor, `
+          + `${son(it.qty)} chiqarilmoqda`), { status: 400 });
+      }
+      const narx = await chiqishNarxi(client, w.id, it.material_id);
+      //  Teng bo'linadi; yaxlitlash qoldig'i oxirgi oyga.
+      const bolak = Math.floor(it.qty / oylar.length * 1000) / 1000;
+      let qoldi = it.qty;
+      for (let i = 0; i < oylar.length; i++) {
+        const q = i === oylar.length - 1 ? Math.round(qoldi * 1000) / 1000 : bolak;
+        qoldi -= q;
+        if (q <= 0) continue;
+        await client.query(
+          `INSERT INTO material_moves (material_id, from_kind, from_id, to_kind, to_id,
+                                       qty, moved_on, note, worker_id, ccy, price)
+           VALUES ($1, 'warehouse', $2, 'cogs', NULL, $3, $4, $5, $6,
+                   CASE WHEN $7::numeric IS NULL THEN NULL ELSE 'USD' END, $7)`,
+          [it.material_id, w.id, q, oxirgi(oylar[i]), izoh, req.user.id, narx]);
+        jami[oylar[i]] = (jami[oylar[i]] || 0) + (narx == null ? 0 : q * narx);
+      }
+    }
+    const oy = Object.entries(jami).map(([m, s]) => ({ month: m, summa: Math.round(s * 100) / 100 }));
+    await audit(req, { module: 'materials', action: 'tsex-cogs', entity: 'material_moves',
+                       payload: { qatorlar: items.length, oylar: oy } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true, oylar: oy });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     return res.status(e.status || 400).json({ error: e.message });
@@ -2606,6 +2678,10 @@ router.post('/requests', need('materials.request', ...MANAGE),
   //  2026-11; `sales.fix` faqat unda). Ekranda tugma ham chizilmaydi.
   if (kind === 'move' && !req.user.permissions.includes('sales.fix'))
     return res.status(403).json({ error: "Ko'chirish faqat administratorda" });
+  //  Talabnoma yozish — xodim belgisida (izoh: sql/units.sql): yozgan
+  //  odam o'zi chiqarib yubormasin.
+  if (kind !== 'move' && req.user.can_mat_request === false)
+    return res.status(403).json({ error: "Sizga talabnoma yozish yopilgan" });
 
   const client = await db.connect();
   try {

@@ -704,6 +704,17 @@ ALTER TABLE workers ADD COLUMN IF NOT EXISTS
 ALTER TABLE workers ADD COLUMN IF NOT EXISTS
   payroll_accrue BOOLEAN NOT NULL DEFAULT false;
 
+--  ★ TALABNOMA YOZISH — XODIM BELGISIDA (`can_mat_request`, zavod qarori
+--  2026-11). Xom ashyo mudiri talabnomani o'zi yozib, o'zi chiqarib
+--  yuborishi mumkin edi — ikki odam qoidasi buzilardi. Rol buni ajrata
+--  olmaydi (`materials.manage` chiqarish uchun kerak), shuning uchun
+--  belgi XODIMDA; standarti `true` — hech kimning ekrani o'zidan-o'zi
+--  o'zgarmaydi. Olib tashlansa FAQAT yozish yopiladi (talabnoma va
+--  qaytarish, `POST /api/materials/requests`); chiqarish, konverga sarf
+--  va boshqasi joyida.
+ALTER TABLE workers ADD COLUMN IF NOT EXISTS
+  can_mat_request BOOLEAN NOT NULL DEFAULT true;
+
 --  ★ XOM ASHYO TASDIG'I — T/M OMBORGA KIRISHDAN OLDIN (zavod qarori,
 --  2026-11; `modules/units.js`, `/xomtasdiq.html`). Tsex «T/M omborga
 --  jo'natdim» degach konverga yozilgan xom ashyoni belgili xodim ko'rib

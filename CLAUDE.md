@@ -3513,6 +3513,17 @@ YOZILMAYDI; yetmaganlar tekshiruvda ro'yxat bo'lib chiqadi.
 qilib (qoldiq qaytadi) shu fayl bilan qaytadan yozadi — bitta
 tranzaksiyada.
 
+**★ TSEX OMBORIDAN TANNARXGA** (zavod qarori, 2026-11;
+`POST /api/materials/tsex-cogs`, xom ashyo qoldig'idagi **«↘ Tsex
+omboridan tannarxga»**). Tsex omborlarida konverga biriktirilmagan
+(sarfi yozilmagan) xom ashyo qolgan. Administrator (`sales.fix`)
+material va sonini tanlaydi; har qator OYLARGA TENG bo'linadi
+(standarti oktabr va noyabr, oyning oxirgi kuni) va `to_kind = 'cogs'`
+bo'lib foyda-zararda alohida **«Xom ashyo (tsex ombori)»** qatori
+(`v_cogs_lines`, manba `tsex_eski` — Furnitura omboridan bo'lsa
+`furn_eski`). Narx — o'sha omborning o'rtachasi, qoldiqdan ko'p
+chiqarilmaydi; bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
+
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`
 rad etadi va mahsulot nomini yozadi. Shart BITTA joyda (`FURN_KERAK`,
@@ -5386,6 +5397,13 @@ tekshirilmaydi — u qaysi BO'LIMDAN kirilganini aytadi, sahifani emas.
 qarori, 2026-11; `POST /api/materials/requests`, `kind = 'move'`).
 Talabnoma va qaytarish eskicha; «Ko'chirish» tugmasi boshqa xodimga
 chizilmaydi, server ham 403 beradi (`sales.fix` — faqat administratorda).
+
+**★ TALABNOMA YOZISH — XODIM BELGISIDA** (zavod qarori, 2026-11;
+`workers.can_mat_request`, Xodimlar → «Xom ashyo talabnomasini
+yozadi», standarti `true`). Xom ashyo mudiri talabnomani o'zi yozib,
+o'zi chiqarib yuborishi mumkin edi — belgi olib tashlansa talabnoma va
+qaytarishni YOZOLMAYDI (server 403, tugmalar chizilmaydi), chiqarish va
+sarf joyida. Tsex boshliqlarida yozish ochiq (`materials.request`).
 
 **★ MATERIALLAR SPRAVOCHNIGI — MA'LUMOTNOMALARDA.** U kundalik ish
 emas: material bir marta kiritiladi va keyin faqat nomi tuzatiladi —

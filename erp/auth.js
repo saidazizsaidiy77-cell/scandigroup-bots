@@ -20,7 +20,7 @@ async function loadWorker(workerId) {
     `SELECT id, name, phone, tg_id, cash_all_customers, sees_warehouse,
             sees_cash, can_add_supplier,
             can_release, can_release_own, can_request_unit, can_add_customer, mat_scope,
-            sees_cost, mat_approver, payroll_accrue
+            sees_cost, mat_approver, payroll_accrue, can_mat_request
        FROM workers WHERE id = $1 AND active`, [workerId])).rows[0];
   if (!w) return null;
   const [perms, roles, extra] = await Promise.all([
