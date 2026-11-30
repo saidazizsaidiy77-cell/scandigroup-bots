@@ -14803,6 +14803,36 @@ test('eski furnitura chiqimi: ombordan ayiriladi, tannarxga oy bo\'yicha', async
   await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
 });
 
+//  ★ TSEX OMBORIDAN TANNARXGA (zavod qarori, 2026-11): faqat
+//  administrator, qoldiqdan ko'p emas, oktabr/noyabrga teng.
+test('tsex omboridan tannarxga: oylarga teng, alohida qator', async () => {
+  const { db } = require('../db');
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE kind = 'material'
+    AND shop_id IS NOT NULL AND is_active ORDER BY id LIMIT 1`)).id;
+  const m = (await H.id(`INSERT INTO materials (name, uom) VALUES ('Sinov tsex qoldiq', 'kg')
+    RETURNING id`)).id;
+  await db.query(
+    `INSERT INTO material_moves (material_id, from_kind, to_kind, to_id, qty, moved_on, ccy, price)
+     VALUES ($1, 'opening', 'warehouse', $2, 10, '2026-09-01', 'USD', 3)`, [m, wh]);
+  const usta = H.api(base, await H.sessionFor('Korpus ustasi'));
+  assert.equal((await usta('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: wh, material_id: m, qty: 1 }] })).status, 403);
+  const kop = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: wh, material_id: m, qty: 11 }] });
+  assert.equal(kop.status, 400, 'qoldiqdan ko\'p emas');
+  const ok = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: wh, material_id: m, qty: 9 }] });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(Number((await H.id(`SELECT qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [wh, m])).qty), 1);
+  const pl = (await db.query(
+    `SELECT to_char(pl_month, 'YYYY-MM') AS m, amount_usd FROM v_pl_month
+      WHERE kind = 'cogs' AND item_name = 'Xom ashyo (tsex ombori)' ORDER BY 1`)).rows;
+  assert.deepEqual(pl.map((r) => [r.m, Number(r.amount_usd)]),
+    [['2026-10', 13.5], ['2026-11', 13.5]]);
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

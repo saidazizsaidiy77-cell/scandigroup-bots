@@ -407,6 +407,11 @@ async function boot() {
     ? `<button onclick="boshlangich(${kirdi ? kirdi.id : 'null'})">
          ✎ Boshlang'ich qoldiq</button>
        <button onclick="togriOch()">⚖ Sanoq — qoldiqni to'g'rilash</button>` : '';
+  //  ★ TSEX OMBORIDAN TANNARXGA — faqat administrator (izoh:
+  //  modules/materials.js, `/tsex-cogs`).
+  if (App.can('sales.fix') && rows.some((r) => r.shop_id && Number(r.qty) > 0))
+    $('stockTools').insertAdjacentHTML('beforeend',
+      ' <button onclick="tcOch()">↘ Tsex omboridan tannarxga</button>');
   //  Boshlang'ich qoldiq va TALABNOMA oynalaridagi ro'yxat uchun:
   //  qo'lda yozish yo'q. Tsex boshlig'ida `materials.manage` yo'q,
   //  lekin talabnomani AYNAN u yozadi — ro'yxatsiz oyna bo'sh
@@ -500,7 +505,7 @@ const son = (v) => Number(v).toLocaleString('ru-RU',
 //  anglatmasdi.
 const TOMON = { supplier: "ta'minotchi", order: 'buyurtma', unit: 'konver',
                 writeoff: 'hisobdan chiqarildi', opening: "boshlang'ich qoldiq",
-                cogs: 'tannarxga (eski furnitura chiqimi)' };
+                cogs: 'tannarxga (eski chiqim)' };
 const tomon = (kind, nom) => nom ? esc(nom)
   : (TOMON[kind] || kind);
 //  «Qayerdan» ustunida turgan writeoff — sanoqda topilgani.
@@ -786,7 +791,7 @@ function drawMoves() {
 async function qoldiqOchir(id, kind, from) {
   const sarf = kind === 'unit';
   const tuz = kind === 'writeoff' || from === 'writeoff';
-  const nomi = sarf ? 'Konverga sarf' : kind === 'cogs' ? 'Eski furnitura chiqimi'
+  const nomi = sarf ? 'Konverga sarf' : kind === 'cogs' ? 'Tannarxga chiqim'
              : tuz  ? "Qoldiq to'g'rilash" : "Boshlang'ich qoldiq";
   if (!confirm(`${nomi} qatori bekor qilinsinmi?`
              + '\nQoldiqdan chiqadi, tarixda esa qoladi.'))
@@ -810,7 +815,7 @@ const yop = () => { $('modalRoot').innerHTML = ''; };
 async function qoldiqQaytar(id, kind, from) {
   const sarf = kind === 'unit';
   const tuz = kind === 'writeoff' || from === 'writeoff';
-  const nomi = sarf ? 'Konverga sarf' : kind === 'cogs' ? 'Eski furnitura chiqimi'
+  const nomi = sarf ? 'Konverga sarf' : kind === 'cogs' ? 'Tannarxga chiqim'
              : tuz  ? "Qoldiq to'g'rilash" : "Boshlang'ich qoldiq";
   if (!confirm(`${nomi} qatori tiklansinmi?`
              + '\nQoldiqqa qaytadi, sanasi va kim yozgani o\'zgarmaydi.'))
@@ -2348,6 +2353,63 @@ function togriSon(i, v) {
     td.textContent = farq ? (farq > 0 ? '+' : '') + son(farq) : '\u2014';
     td.className = 'num' + (farq ? ' late' : '');
   }
+}
+
+// ─────────────────────────────────── TSEX OMBORIDAN TANNARXGA (admin)
+//  Konverga biriktirilmagan, tsex omborida qolgan xom ashyo: material
+//  va soni tanlanadi, server har qatorni oktabr va noyabrga teng
+//  bo'ladi (izoh: modules/materials.js, `/tsex-cogs`).
+let tcQator = [];
+function tcOch() {
+  tcQator = rows.filter((r) => r.shop_id && Number(r.qty) > 0).map((r) => ({
+    warehouse_id: r.warehouse_id, material_id: r.material_id, warehouse: r.warehouse,
+    material: r.material, uom: r.uom_name || r.uom, bor: Number(r.qty), qty: '' }));
+  $('modalRoot').innerHTML = `
+    <div class="overlay" onclick="if(event.target===this)yop()">
+      <div class="modal" style="max-width:760px">
+        <div class="row" style="justify-content:space-between;margin-bottom:14px">
+          <h1>Tsex omboridan tannarxga</h1>
+          <button onclick="yop()">Yopish</button></div>
+        <p class="muted" style="margin-bottom:10px">Konverga biriktirilmagan
+          xom ashyo omborda kamayadi va tannarxga tushadi: har qator
+          <b>oktabr va noyabrga teng</b> bo'linadi (oyning oxirgi kuni),
+          foyda-zararda «Xom ashyo (tsex ombori)» qatori. Narx — ombordagi
+          o'rtacha kirim narxi. Ekrandagi tsex omborlari qatorlari.</p>
+        <div class="row" style="gap:10px;align-items:flex-end;margin-bottom:10px">
+          <div style="flex:1"><label>Izoh</label>
+            <input id="tcNote" placeholder="masalan: sarfi yozilmagan qoldiq"></div>
+          <button onclick="tcHamma()">Hammasini to'ldirish</button>
+        </div>
+        <div style="max-height:360px;overflow:auto"><table>
+          <thead><tr><th>Ombor</th><th>Material</th><th class="num">Omborda</th>
+            <th class="num">Chiqariladi</th></tr></thead>
+          <tbody>${tcQator.map((q, i) => `<tr><td class="muted">${esc(q.warehouse)}</td>
+            <td>${esc(q.material)}</td>
+            <td class="num">${son(q.bor)} <span class="muted">${esc(q.uom || '')}</span></td>
+            <td class="num"><input id="tcQ${i}" type="number" step="any" min="0"
+              max="${q.bor}" style="width:100px"></td></tr>`).join('')}</tbody>
+        </table></div>
+        <button class="primary" id="tcSave" style="margin-top:14px"
+          onclick="tcSaqla()">Tannarxga chiqarish</button>
+      </div></div>`;
+}
+function tcHamma() { tcQator.forEach((q, i) => { $('tcQ' + i).value = q.bor; }); }
+async function tcSaqla() {
+  const items = tcQator.map((q, i) => ({ ...q, qty: Number($('tcQ' + i).value) }))
+    .filter((q) => q.qty > 0);
+  if (!items.length) return toast('Son yozilmagan', true);
+  if (items.some((q) => q.qty > q.bor + 0.0005))
+    return toast('Ombordagidan ko\'p chiqarib bo\'lmaydi', true);
+  if (!confirm(`${items.length} ta qator tannarxga chiqarilsinmi?`
+             + '\nOktabr va noyabrga teng bo\'linadi.')) return;
+  $('tcSave').disabled = true;
+  try {
+    const r = await App.api('/api/materials/tsex-cogs', { method: 'POST', body: {
+      items: items.map(({ warehouse_id, material_id, qty }) => ({ warehouse_id, material_id, qty })),
+      note: $('tcNote').value } });
+    toast('Tannarxga yozildi: ' + r.oylar.map((o) => `${o.month} — ${o.summa} $`).join(' · '));
+    yop(); await load();
+  } catch (e) { toast(e.message, true); $('tcSave').disabled = false; }
 }
 
 async function togriSaqla() {
