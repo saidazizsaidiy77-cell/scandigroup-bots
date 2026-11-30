@@ -14850,6 +14850,37 @@ test('tsex omboridan tannarxga: oylarga teng, alohida qator', async () => {
   await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
 });
 
+//  ★ ZAVOD OMBORIDAN, HAR OYGA O'Z SONI (zavod qarori, 2026-11).
+test('ombordan tannarxga: zavod ombori, har oyga o\'z soni', async () => {
+  const { db } = require('../db');
+  const xom = (await H.id(`SELECT id FROM warehouses WHERE kind = 'material' AND code <> 'FURN'
+    AND shop_id IS NULL AND owner_shop_id IS NULL ORDER BY id LIMIT 1`)).id;
+  const m = (await H.id(`INSERT INTO materials (name, uom) VALUES ('Sinov zavod qoldiq', 'kg')
+    RETURNING id`)).id;
+  await db.query(
+    `INSERT INTO material_moves (material_id, from_kind, to_kind, to_id, qty, moved_on, ccy, price)
+     VALUES ($1, 'opening', 'warehouse', $2, 100, '2026-09-01', 'USD', 2)`, [m, xom]);
+  const kop = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: xom, material_id: m, by_month: { '2026-10': 70, '2026-11': 40 } }] });
+  assert.equal(kop.status, 400, 'jami qoldiqdan ko\'p emas');
+  const yomon = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: xom, material_id: m, by_month: { 'oktabr': 5 } }] });
+  assert.equal(yomon.status, 400);
+  const ok = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: xom, material_id: m, by_month: { '2026-10': 60, '2026-11': 25 } }] });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(Number((await H.id(`SELECT qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [xom, m])).qty), 15);
+  const kun = (await db.query(`SELECT to_char(moved_on, 'YYYY-MM-DD') AS d, qty FROM material_moves
+    WHERE material_id = $1 AND to_kind = 'cogs' ORDER BY 1`, [m])).rows;
+  assert.deepEqual(kun.map((r) => [r.d, Number(r.qty)]), [['2026-10-31', 60], ['2026-11-30', 25]]);
+  const pl = (await db.query(
+    `SELECT to_char(pl_month, 'YYYY-MM') AS m, amount_usd FROM v_pl_month
+      WHERE kind = 'cogs' AND item_name = 'Xom ashyo (zavod ombori)' ORDER BY 1`)).rows;
+  assert.deepEqual(pl.map((r) => [r.m, Number(r.amount_usd)]), [['2026-10', 120], ['2026-11', 50]]);
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

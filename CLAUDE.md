@@ -3527,6 +3527,12 @@ chiqarilmaydi; bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
 **Qadoqlash ombori ham** (2026-11): u zavod ombori, tsexi
 `owner_shop_id` da — oyna `shop_id` YOKI `owner_shop_id` bor qatorni
 oladi (qoldiq javobida ikkalasi ham), server sharti bilan bir xil.
+**Zavod omboridan ham, har oyga o'z soni** (zavod qarori, 2026-11;
+tugma endi **«↘ Ombordan tannarxga»**): istalgan xom ashyo ombori
+(Xom ashyo, MDF ham), oynada har material uchun Oktabr va Noyabr
+ALOHIDA son (`by_month`; bo'lmasa eskicha teng). Jami qoldiqdan ko'p
+emas. Zavod ombori foyda-zararda **«Xom ashyo (zavod ombori)»**
+(manba `xom_eski`), tsex ombori o'z qatorida.
 
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`
