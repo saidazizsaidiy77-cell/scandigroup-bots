@@ -194,7 +194,7 @@ function yop() { $('modal').innerHTML = ''; O = null; }
 //  Zavod qarori (2026-11): biriktirish yo'q paytdagi chiqim fayldan —
 //  Furnitura omboridan ayiriladi va oyiga qarab tannarxga alohida qator
 //  bo'lib tushadi (`POST /api/materials/furn/eski`, faqat administrator).
-let eskiFayl = null;
+let eskiFayl = null, eskiQayta = false;
 const pul2 = (v) => v == null ? '—'
   : Number(v).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
 function eskiChiz(r) {
@@ -207,16 +207,17 @@ function eskiChiz(r) {
     <div id="eskiOut" style="margin-top:12px"></div>`;
 }
 async function eskiTekshir(inp) {
-  eskiFayl = inp.files[0]; if (!eskiFayl) return;
+  if (inp) { eskiFayl = inp.files[0]; eskiQayta = false; }
+  if (!eskiFayl) return;
   $('eskiOut').innerHTML = '<p class="muted">Tekshirilmoqda…</p>';
   let r;
-  try { r = await App.upload('/api/materials/furn/eski', eskiFayl); }
+  try { r = await App.upload('/api/materials/furn/eski' + (eskiQayta ? '?qayta=1' : ''), eskiFayl); }
   catch (e) { $('eskiOut').innerHTML = `<p class="late">${esc(e.message)}</p>`; return; }
   const jami = r.oylar.reduce((a, o) => a + o.summa, 0);
   $('eskiOut').innerHTML = `
     ${r.xatolar.map((x) => `<p class="late" style="margin:4px 0">${esc(x)}</p>`).join('')}
     ${(r.yetmaydi || []).length ? `<p class="muted" style="font-size:12px;margin:6px 0 0">Omborda bori
-      ayiriladi (minusga tushmaydi), yetmagan qismi ham tannarxga yoziladi.</p>
+      ayiriladi (minusga tushmaydi) va faqat o'sha tannarxga yoziladi — yetmagan qismi yozilmaydi.</p>
       <table style="margin:6px 0"><thead><tr><th>Qoldiq yetmaydi</th>
         <th class="num">Omborda</th><th class="num">Kerak</th></tr></thead><tbody>
       ${r.yetmaydi.map((x) => `<tr><td>${esc(x.material)}</td><td class="num late">${n3(x.bor)}</td>
@@ -234,7 +235,11 @@ async function eskiTekshir(inp) {
         <td class="num">${pul2(x.price_usd)}</td><td class="num">${pul2(x.summa)}</td></tr>`).join('')}
       </tbody></table></details>
     ${r.xatolar.length ? '' : `<button class="primary" id="eskiSave" style="margin-top:12px"
-       onclick="eskiSaqla(1)">Omborga ayirish va tannarxga yozish</button>`}
+       onclick="eskiSaqla(1)">${eskiQayta ? 'Eskisini bekor qilib qayta yozish'
+         : 'Omborga ayirish va tannarxga yozish'}</button>`}
+    ${!eskiQayta && r.xatolar.some((x) => /allaqachon/.test(x))
+      && !r.xatolar.some((x) => /topilmadi/.test(x)) ? `<button style="margin-top:12px"
+       onclick="eskiQayta=true;eskiTekshir()">Qayta yozish — ko'rib chiqish</button>` : ''}
 `;
 }
 async function eskiSaqla(omb) {
@@ -242,9 +247,10 @@ async function eskiSaqla(omb) {
                    : "Faqat tannarxga yozilsinmi? Ombor qoldig'i o'zgarmaydi.")) return;
   document.querySelectorAll('#eskiSave,#eskiSave0').forEach((b) => { b.disabled = true; });
   try {
-    const r = await App.upload('/api/materials/furn/eski?save=1' + (omb ? '' : '&ombor=0'), eskiFayl);
+    const r = await App.upload('/api/materials/furn/eski?save=1' + (omb ? '' : '&ombor=0')
+                               + (eskiQayta ? '&qayta=1' : ''), eskiFayl);
     alert(`${r.rows.length} qator yozildi`);
-    eskiChiz();
+    eskiQayta = false; eskiChiz();
   } catch (e) { alert(e.message);
     document.querySelectorAll('#eskiSave,#eskiSave0').forEach((b) => { b.disabled = false; }); }
 }

@@ -14747,8 +14747,8 @@ test('eski furnitura chiqimi: ombordan ayiriladi, tannarxga oy bo\'yicha', async
   assert.match(pre.xatolar[0], /topilmadi/);
   assert.deepEqual(pre.oylar.map((o) => [o.moved_on, o.summa]),
     [['2026-09-30', 10], ['2026-10-31', 40], ['2026-11-12', 10]]);
-  //  ★ Qoldiq yetmasa: bori ayiriladi (minusga tushmaydi), qolgani ham
-  //  tannarxga — kalit yoqiq bo'lsa ham.
+  //  ★ Qoldiq yetmasa: bori ayiriladi (minusga tushmaydi) va faqat o'sha
+  //  tannarxga — yetmagani yozilmaydi; kalit yoqiq bo'lsa ham.
   await db.query(`INSERT INTO app_settings (key, val) VALUES ('minus_material','1')
                   ON CONFLICT (key) DO UPDATE SET val = '1'`);
   const kop = ['Furnitura rasxodi (25.09.2026 – 12.11.2026)',
@@ -14762,7 +14762,15 @@ test('eski furnitura chiqimi: ombordan ayiriladi, tannarxga oy bo\'yicha', async
   assert.equal(Number((await H.id(`SELECT COALESCE(SUM(qty), 0) AS q FROM v_material_stock
     WHERE warehouse_id = $1 AND material_id = $2`, [wh, m])).q), 0, 'bori ayirildi, minus yo\'q');
   assert.equal(Number((await H.id(`SELECT SUM(amount_usd) AS s FROM v_pl_month
-    WHERE kind = 'cogs' AND item_name = 'Furnitura (eski chiqim)'`)).s), 220, 'hammasi tannarxda');
+    WHERE kind = 'cogs' AND item_name = 'Furnitura (eski chiqim)'`)).s), 200, 'faqat ayirilgani');
+  //  ★ Qayta yozish: eskisi bekor, shu fayl bilan qaytadan
+  const qy = await post('/api/materials/furn/eski?save=1', kop);
+  assert.equal(qy.status, 400, 'qaytasiz rad');
+  const q2 = await post('/api/materials/furn/eski?save=1&qayta=1', ['Furnitura rasxodi (25.09.2026 – 12.11.2026)',
+    '№;Mahsulot nomi;Birlik;SENTABR;OKTABR', '1;Sinov eski petli;dona;10;0']);
+  assert.equal(q2.status, 200, await q2.clone().text());
+  assert.equal(Number((await H.id(`SELECT qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [wh, m])).qty), 90, 'eskisi qaytdi, yangisi ayirildi');
   await db.query(`UPDATE material_moves SET status = 'cancelled'
                    WHERE material_id = $1 AND to_kind = 'cogs'`, [m]);
   await db.query(`UPDATE app_settings SET val = '' WHERE key = 'minus_material'`);
