@@ -2373,7 +2373,9 @@ let tcQator = [];
 function tcOch() {
   if (tab !== 'stock')
     return toast("Avval «Qoldiq» tabini oching", true);
-  const bor = rows.filter((r) => r.shop_id && Number(r.qty) > 0);
+  //  Tsexniki — `shop_id` YOKI `owner_shop_id` (Qadoqlash ombori: zavod
+  //  ombori, lekin uni qadoqlash tsexi yuritadi). Server ham shunday.
+  const bor = rows.filter((r) => (r.shop_id || r.owner_shop_id) && Number(r.qty) > 0);
   if (!bor.length)
     return toast("Ekranda tsex omborining musbat qoldig'i yo'q — tsex omborini tanlang", true);
   tcQator = bor.map((r) => ({

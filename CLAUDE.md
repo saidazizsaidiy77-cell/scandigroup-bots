@@ -3523,6 +3523,9 @@ bo'lib foyda-zararda alohida **«Xom ashyo (tsex ombori)»** qatori
 (`v_cogs_lines`, manba `tsex_eski` — Furnitura omboridan bo'lsa
 `furn_eski`). Narx — o'sha omborning o'rtachasi, qoldiqdan ko'p
 chiqarilmaydi; bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
+**Qadoqlash ombori ham** (2026-11): u zavod ombori, tsexi
+`owner_shop_id` da — oyna `shop_id` YOKI `owner_shop_id` bor qatorni
+oladi (qoldiq javobida ikkalasi ham), server sharti bilan bir xil.
 
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`

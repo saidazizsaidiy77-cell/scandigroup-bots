@@ -426,6 +426,7 @@ router.get('/stock', need(...VIEW), wrap(async (req, res) => {
      )
      SELECT COALESCE(s.warehouse_id, ay.warehouse_id) AS warehouse_id,
             w.code AS warehouse_code, w.name AS warehouse, w.shop_id,
+            w.owner_shop_id,
             COALESCE(s.material_id, ay.material_id)    AS material_id,
             mt.name AS material, mt.uom, mt.category,
             COALESCE(s.qty, 0)::NUMERIC(14,3) AS qty,

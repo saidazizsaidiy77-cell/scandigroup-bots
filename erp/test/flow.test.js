@@ -14831,6 +14831,22 @@ test('tsex omboridan tannarxga: oylarga teng, alohida qator', async () => {
       WHERE kind = 'cogs' AND item_name = 'Xom ashyo (tsex ombori)' ORDER BY 1`)).rows;
   assert.deepEqual(pl.map((r) => [r.m, Number(r.amount_usd)]),
     [['2026-10', 13.5], ['2026-11', 13.5]]);
+
+  //  ★ QADOQLASH OMBORI: `shop_id` bo'sh, tsexi `owner_shop_id` da —
+  //  qoldiq qatori uni aytadi (oyna shundan ko'radi) va server qabul qiladi.
+  const qad = (await H.id(`SELECT id FROM warehouses WHERE kind = 'material'
+    AND shop_id IS NULL AND owner_shop_id IS NOT NULL ORDER BY id LIMIT 1`)).id;
+  await db.query(
+    `INSERT INTO material_moves (material_id, from_kind, to_kind, to_id, qty, moved_on, ccy, price)
+     VALUES ($1, 'opening', 'warehouse', $2, 4, '2026-09-01', 'USD', 5)`, [m, qad]);
+  const st = (await admin('GET', '/api/materials/stock?warehouse_id=' + qad)).body.rows
+    .find((r) => r.material_id === m);
+  assert.ok(st && st.owner_shop_id, 'qoldiq qatorida owner_shop_id');
+  const q2 = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: qad, material_id: m, qty: 4 }] });
+  assert.equal(q2.status, 200, q2.text);
+  assert.equal(Number((await H.id(`SELECT COALESCE(SUM(qty), 0) AS qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [qad, m])).qty), 0);
   await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
 });
 
