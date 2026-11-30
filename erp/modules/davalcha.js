@@ -71,7 +71,9 @@ router.get('/', need(...VIEW), wrap(async (req, res) => {
 //  ★ ME'YOR VA NARX — SAHIFADAN. Kazirok spravochnikda bo'lmasa NOMI
 //  bilan yaratiladi (dona): mudir uni ikki sahifada qidirib o'tirmasin.
 //  Me'yor to'liq ro'yxat bilan keladi — bo'sh yuborilgani «yo'q».
-router.put('/product', need(...MANAGE), wrap(async (req, res) => {
+//  ★ ME'YOR VA ISH HAQI — FAQAT ADMINISTRATOR (zavod qarori, 2026-11):
+//  ular qarzni va tannarxni belgilaydi (`sales.fix`).
+router.put('/product', need('sales.fix'), wrap(async (req, res) => {
   const rate = Number(req.body.rate);
   if (!Number.isFinite(rate) || rate < 0)
     return res.status(400).json({ error: "Ish haqi noto'g'ri" });
@@ -122,7 +124,7 @@ router.put('/product', need(...MANAGE), wrap(async (req, res) => {
 
 //  Olib tashlash — faqat ro'yxatdan (`active = false`): eski hujjatlar
 //  qatori o'z narxi bilan qotgan va tegilmaydi.
-router.delete('/product/:id', need(...MANAGE), wrap(async (req, res) => {
+router.delete('/product/:id', need('sales.fix'), wrap(async (req, res) => {
   await db.query(`UPDATE toll_products SET active = FALSE WHERE material_id = $1`,
                  [req.params.id]);
   res.json({ ok: true });

@@ -14911,6 +14911,9 @@ test('davalcha: berish, qabul, qarz va bekor qilish', async () => {
   const ok = await admin('POST', `/api/materials/requests/${d.body.id}/done`, {});
   assert.equal(ok.status, 200, ok.text);
 
+  //  Me'yor va ish haqi — faqat administrator
+  assert.equal((await xomX('PUT', '/api/davalcha/product', { name: 'Sinov yopiq', rate: 1,
+    norms: [{ material_id: iso, qty: 1 }] })).status, 403);
   //  Me'yor: kazirok nomi bilan yaratiladi
   const n = await admin('PUT', '/api/davalcha/product', { name: 'Sinov Sultan kazirok', rate: 10,
     norms: [{ material_id: iso, qty: 2.05 }, { material_id: th, qty: 2.05 }] });

@@ -3544,7 +3544,8 @@ qaytadi — yozish ham, chiqarish ham **FAQAT administrator**
 (`sales.fix`; ombor boshlig'iga berilmaydi). `is_toll` ombor zavod
 omborlariga, kirimga va talabnoma manbasiga tushmaydi. Me'yor (1
 donaga, kg) va ish haqi ($/dona) BAZADA (`toll_products`,
-`toll_norms`), sahifadan yoziladi. **Qabul hujjati `DV26-0001`**:
+`toll_norms`), sahifadan yoziladi — **faqat administrator** (`sales.fix`;
+qabul hujjati esa xom ashyo mudirida). **Qabul hujjati `DV26-0001`**:
 me'yor bo'yicha DAVAL dan xom ashyo ayiriladi (`to_kind = 'toll'`;
 yetmasa — kalitdan qat'i nazar — saqlanmaydi), kazirok tanlangan
 omborga kiradi (`from_kind = 'toll'`), narxi = (xom ashyo + ish haqi)
