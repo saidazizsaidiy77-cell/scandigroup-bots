@@ -145,7 +145,11 @@ router.get('/', need(...KO), wrap(async (req, res) => {
   res.json({ month: or.month ? or.month.slice(0, 7) : null,
              from: or.kunlik ? or.lo : null, to: or.kunlik ? or.hi : null,
              rows: list, total,
-             can_edit: req.user.permissions.includes(YOZ) });
+             can_edit: req.user.permissions.includes(YOZ),
+             //  Faqat «Hisoblandi» (izoh: sql/units.sql) — boshlang'ich
+             //  qoldiq va ko'chirish `payroll.manage` da qoladi.
+             can_accrue: req.user.permissions.includes(YOZ)
+               || req.user.permissions.includes('payroll.accrue') });
 }));
 
 //  Bitta xodim, bitta oy: nima hisoblandi va QAYSI hujjat bilan
@@ -192,7 +196,7 @@ router.get('/worker/:id', need(...KO), wrap(async (req, res) => {
 //  Hisoblanganini yozish. Bo'sh yoki nol — «yo'q» degani: o'sha oyning
 //  qatori o'chadi (kartochkadagi «bo'sh — tegma emas, yo'q» bilan bir
 //  xil qoida).
-router.put('/accrual', need(YOZ), wrap(async (req, res) => {
+router.put('/accrual', need(YOZ, 'payroll.accrue'), wrap(async (req, res) => {
   const b = req.body || {};
   const m = oy(b.month);
   const wid = Number(b.worker_id) || 0;
@@ -202,6 +206,14 @@ router.put('/accrual', need(YOZ), wrap(async (req, res) => {
   if (!(amt >= 0)) throw Object.assign(new Error('Summa noto\'g\'ri'), { status: 400 });
   const w = await db.query(`SELECT 1 FROM workers WHERE id = $1`, [wid]);
   if (!w.rowCount) throw Object.assign(new Error('Xodim topilmadi'), { status: 400 });
+  //  ★ TSEX BOSHLIG'I — FAQAT O'Z TSEXI (`payroll.accrue`, izoh:
+  //  sql/units.sql). Chegara ko'rishdagi bilan BITTA (`tsexlar`).
+  if (!req.user.permissions.includes(YOZ)) {
+    const sh = tsexlar(req) || [];
+    if (!(await db.query(`SELECT 1 FROM workers w LEFT JOIN sections sc ON sc.id = w.section_id
+        WHERE w.id = $1 AND COALESCE(w.shop_id, sc.shop_id) = ANY($2)`, [wid, sh])).rowCount)
+      return res.status(403).json({ error: 'Bu xodim sizning tsexingizda emas' });
+  }
   const eski = (await db.query(`SELECT amount FROM payroll_accruals
      WHERE worker_id = $1 AND month = $2 AND currency = $3`, [wid, m, cur])).rows[0];
   if (amt === 0) {

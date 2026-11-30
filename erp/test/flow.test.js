@@ -931,6 +931,28 @@ test('ishbay: bo\'limdan o\'tganda xodimga dona × narx yoziladi', async () => {
   assert.equal((await stul('PUT', '/api/payroll/accrual',
     { worker_id: kim, month: oy, currency: 'USD', amount: 1 })).status, 403);
 
+  //  ★ BELGI BILAN — O'Z TSEXIGA HISOBLAYDI (payroll_accrue): faqat
+  //  «Hisoblandi», faqat o'z tsexi xodimlariga.
+  await H.id(`UPDATE workers SET payroll_accrue = true WHERE id = $1 RETURNING id`, [usta.id]);
+  const stul2 = H.api(base, await H.sessionFor('Stul ustasi'));
+  const sp4 = (await stul2('GET', '/api/payroll?month=' + oy)).body;
+  assert.equal(sp4.can_edit, false);
+  assert.equal(sp4.can_accrue, true);
+  const eskiUzs = (await H.id(`SELECT COALESCE(MAX(amount), 0) AS a FROM payroll_accruals
+     WHERE worker_id = $1 AND month = $2::date AND currency = 'UZS'`, [kim, oy + '-01'])).a;
+  const accYoz = await stul2('PUT', '/api/payroll/accrual',
+    { worker_id: kim, month: oy, currency: 'UZS', amount: 1234567 });
+  assert.equal(accYoz.status, 200, accYoz.text);
+  assert.equal(Number((await H.id(`SELECT amount FROM payroll_accruals
+     WHERE worker_id = $1 AND month = $2::date AND currency = 'UZS'`, [kim, oy + '-01'])).amount), 1234567);
+  assert.equal((await stul2('PUT', '/api/payroll/accrual',
+    { worker_id: begonaX.id, month: oy, currency: 'UZS', amount: 1 })).status, 403);
+  assert.equal((await stul2('PUT', '/api/payroll/opening',
+    { worker_id: kim, uzs: 1 })).status, 403);
+  assert.equal((await stul2('PUT', '/api/payroll/accrual',
+    { worker_id: kim, month: oy, currency: 'UZS', amount: Number(eskiUzs) || '' })).status, 200);
+  await H.id(`UPDATE workers SET payroll_accrue = false WHERE id = $1 RETURNING id`, [usta.id]);
+
   //  Oxirgi o'tkazish orqaga qaytarilsa ishbay ham o'chadi
   const oxirgi = (await H.id(
     `SELECT id FROM production_units WHERE conveyor_no = $1 AND current_section_id = $2`,
