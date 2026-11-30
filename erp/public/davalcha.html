@@ -78,10 +78,12 @@ function toast(msg, bad) {
 const yop = () => { $('modalRoot').innerHTML = ''; };
 let d = { products: [], stock: [], materials: [], suppliers: [], warehouses: [] };
 const boshqara = () => App.can('materials.manage', 'production.manage');
+//  Me'yor va ish haqi — faqat administrator (izoh: modules/davalcha.js).
+const meyorchi = () => App.can('sales.fix');
 
 async function load() {
   d = await App.api('/api/davalcha');
-  $('btnNorm').style.display = boshqara() ? '' : 'none';
+  $('btnNorm').style.display = meyorchi() ? '' : 'none';
   $('btnQabul').style.display = boshqara() ? '' : 'none';
   $('dvNom').textContent = d.daval ? d.daval.name : 'Ishlab chiqaruvchida';
   $('stock').innerHTML = d.stock.length ? `<table><thead><tr><th>Xom ashyo</th>
@@ -97,7 +99,7 @@ async function load() {
         <td class="muted" style="font-size:12px">${p.norms.map((n) =>
           `${esc(n.material)} ${son(n.qty)} ${esc(n.uom || '')}`).join('<br>')}</td>
         <td class="num"><b>${usd(p.rate)}</b></td>
-        <td class="num">${boshqara() ? `<button onclick="normOch(${p.material_id})">✎</button>
+        <td class="num">${meyorchi() ? `<button onclick="normOch(${p.material_id})">✎</button>
           <button onclick="normOl(${p.material_id})">×</button>` : ''}</td></tr>`).join('')}
       </tbody></table>` : '<p class="muted">Me\'yor yozilmagan — «+ Kazirok» bilan qo\'shing</p>';
   await loadDocs();
