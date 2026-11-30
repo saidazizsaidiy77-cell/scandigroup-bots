@@ -635,6 +635,15 @@ function openForm(id){
                   menyuda «Konver qo'shish» umuman chizilmaydi. Stol va
                   stulni baribir savdo so'raydi</span></span>
             </div>
+            <!--  ★ TALABNOMA YOZISH — XODIM BELGISIDA (izoh: sql/units.sql). -->
+            <div class="row" style="gap:10px;align-items:center;margin-top:8px">
+              <input type="checkbox" id="wMatReq" style="width:auto"
+                     ${w?.can_mat_request !== false ? 'checked' : ''}>
+              <span style="flex:1">Xom ashyo talabnomasini yozadi
+                <span class="muted" style="font-size:12px">· belgilanmasa
+                  talabnoma va qaytarish yozolmaydi — chiqarish va sarf
+                  joyida (yozgan odam o'zi chiqarib yubormasin)</span></span>
+            </div>
             <!--  ★ TANNARX — XODIM BELGISIDA (izoh: sql/units.sql):
                   tsex boshlig'iga faqat O'Z tsexining konverlari. -->
             <div class="row" style="gap:10px;align-items:center;margin-top:8px">
@@ -994,6 +1003,7 @@ async function save(id){
     sees_cash: $('wCashSee').checked,
     can_add_supplier: $('wSupAdd').checked,
     can_request_unit: $('wReq').checked,
+    can_mat_request: $('wMatReq').checked,
     supply_reports: $('wSup').checked,
     daily_digest: $('wDig').checked,
     notify_on: [...document.querySelectorAll('.ntf')]

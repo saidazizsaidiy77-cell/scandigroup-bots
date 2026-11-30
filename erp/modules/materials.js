@@ -2606,6 +2606,10 @@ router.post('/requests', need('materials.request', ...MANAGE),
   //  2026-11; `sales.fix` faqat unda). Ekranda tugma ham chizilmaydi.
   if (kind === 'move' && !req.user.permissions.includes('sales.fix'))
     return res.status(403).json({ error: "Ko'chirish faqat administratorda" });
+  //  Talabnoma yozish — xodim belgisida (izoh: sql/units.sql): yozgan
+  //  odam o'zi chiqarib yubormasin.
+  if (kind !== 'move' && req.user.can_mat_request === false)
+    return res.status(403).json({ error: "Sizga talabnoma yozish yopilgan" });
 
   const client = await db.connect();
   try {

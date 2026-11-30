@@ -962,13 +962,14 @@ function talabTab(k) { tStatus = k; drawTalabChips(); load(); }
 
 function drawTalab() {
   drawTalabChips();
-  $('talabTools').innerHTML = yozadi()
+  $('talabTools').innerHTML = yozadi() && App.me()?.can_mat_request !== false
     ? `<button class="primary" onclick="talabOch('issue')">+ Talabnoma</button>
        <button onclick="talabOch('return')">Qaytarish</button>
        ${App.can('sales.fix') ? `<button onclick="talabOch('move')">Ko'chirish</button>` : ''}` : '';
   if (!rows.length) {
     $('body').innerHTML = "<p class=\"muted\">Talabnoma yo'q."
-      + (yozadi() ? " «+ Talabnoma» bilan yozing." : '') + '</p>';
+      + (yozadi() && App.me()?.can_mat_request !== false
+         ? " «+ Talabnoma» bilan yozing." : '') + '</p>';
     return;
   }
   //  ★ KELIB TUSHGAN SANA ENG CHAPDA (zavod qarori, 2026-10).

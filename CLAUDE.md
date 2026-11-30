@@ -5387,6 +5387,13 @@ qarori, 2026-11; `POST /api/materials/requests`, `kind = 'move'`).
 Talabnoma va qaytarish eskicha; «Ko'chirish» tugmasi boshqa xodimga
 chizilmaydi, server ham 403 beradi (`sales.fix` — faqat administratorda).
 
+**★ TALABNOMA YOZISH — XODIM BELGISIDA** (zavod qarori, 2026-11;
+`workers.can_mat_request`, Xodimlar → «Xom ashyo talabnomasini
+yozadi», standarti `true`). Xom ashyo mudiri talabnomani o'zi yozib,
+o'zi chiqarib yuborishi mumkin edi — belgi olib tashlansa talabnoma va
+qaytarishni YOZOLMAYDI (server 403, tugmalar chizilmaydi), chiqarish va
+sarf joyida. Tsex boshliqlarida yozish ochiq (`materials.request`).
+
 **★ MATERIALLAR SPRAVOCHNIGI — MA'LUMOTNOMALARDA.** U kundalik ish
 emas: material bir marta kiritiladi va keyin faqat nomi tuzatiladi —
 katalog va mijozlar ro'yxati bilan bir xil. Ta'minot bo'limida esa kun

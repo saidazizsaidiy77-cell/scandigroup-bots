@@ -11133,6 +11133,14 @@ test('omborlar aro material ko\'chiriladi', async () => {
     items: [{ material_id: mat, qty: 1 }] });
   assert.equal(kYoq.status, 403, kYoq.text);
 
+  //  ── TALABNOMA YOZISH BELGISI: olib tashlansa yozolmaydi ──────────
+  await db.query(`UPDATE workers SET can_mat_request = false WHERE name = 'Sinov kochirish xom'`);
+  const tYoq = await xomX('POST', '/api/materials/requests', {
+    from_warehouse_id: xom, items: [{ material_id: mat, qty: 1 }] });
+  assert.equal(tYoq.status, 403, tYoq.text);
+  assert.match(tYoq.body.error, /talabnoma yozish yopilgan/);
+  await db.query(`UPDATE workers SET can_mat_request = true WHERE name = 'Sinov kochirish xom'`);
+
   //  ── HUJJAT YOZILADI ─────────────────────────────────────────────
   const zayOldin = Number((await H.id(
     `SELECT COUNT(*)::int AS n FROM mat_orders`)).n);
