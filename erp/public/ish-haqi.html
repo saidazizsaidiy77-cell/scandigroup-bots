@@ -201,7 +201,18 @@ function detail(r) {
       <b>Hisoblandi:</b> ${d.accruals.map(a => `${esc(String(a.month || '').slice(0, 7))} — ${money(a.amount)} ${
         a.currency === 'USD' ? '$' : "so'm"}`).join(' · ')}
       <span class="muted">(hisoblash uchun bitta to'liq oyni tanlang)</span></p>` : '') : '';
-  const tahrir = data.can_edit ? (data.month ? `
+  //  `can_accrue` — tsex boshlig'i (izoh: sql/units.sql): faqat
+  //  «Hisoblandi», boshlang'ich qoldiq `payroll.manage` da qoladi.
+  const tahrir = !data.can_edit && data.can_accrue ? (data.month ? `
+    <div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px">
+      <div><label>Hisoblandi, so'm</label>
+        <input id="aU${r.id}" type="number" min="0" step="0.01" value="${acc('UZS')}" style="width:150px"></div>
+      <div><label>Hisoblandi, $</label>
+        <input id="aD${r.id}" type="number" min="0" step="0.01" value="${acc('USD')}" style="width:110px"></div>
+      <div style="flex:1;min-width:160px"><label>Izoh</label>
+        <input id="aN${r.id}" value="${esc(note)}" placeholder="masalan: 26 kun"></div>
+      <button class="primary" onclick="saqla(${r.id})">Saqlash</button>
+    </div>` : hisob) : data.can_edit ? (data.month ? `
     <div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px">
       <div><label>Hisoblandi, so'm</label>
         <input id="aU${r.id}" type="number" min="0" step="0.01" value="${acc('UZS')}" style="width:150px"></div>

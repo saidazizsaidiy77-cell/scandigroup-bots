@@ -645,6 +645,15 @@ function openForm(id){
                   Hisobotlar → Tannarx ochiladi, faqat o'z tsexining
                   mahsuloti</span></span>
             </div>
+            <!--  ★ ISH HAQI — O'Z TSEXIGA HISOBLASH (izoh: sql/units.sql). -->
+            <div class="row" style="gap:10px;align-items:center;margin-top:8px">
+              <input type="checkbox" id="wPayAcc" style="width:auto"
+                     ${w?.payroll_accrue ? 'checked' : ''}>
+              <span style="flex:1">Ish haqi — o'z tsexiga hisoblaydi
+                <span class="muted" style="font-size:12px">· tsex boshlig'i
+                  «Ish haqi» sahifasida o'z tsexi xodimlariga «Hisoblandi»
+                  yozadi; boshlang'ich qoldiq va ko'chirish yo'q</span></span>
+            </div>
             <!--  ★ XOM ASHYO TASDIG'I (izoh: sql/units.sql). Belgi hech
                   kimda bo'lmasa qoida ishlamaydi. -->
             <div class="row" style="gap:10px;align-items:center;margin-top:8px">
@@ -980,6 +989,7 @@ async function save(id){
     task_watch: $('wTaskWatch').checked,
     ai_access: $('wAi').checked,
     sees_cost: $('wCost').checked,
+    payroll_accrue: $('wPayAcc').checked,
     mat_approver: $('wMatOk').checked,
     sees_cash: $('wCashSee').checked,
     can_add_supplier: $('wSupAdd').checked,

@@ -3319,6 +3319,17 @@ Sahifaning O'Z kirish tekshiruvi ham (`App.start`, `ish-haqi.html`)
 shu huquqni oladi — menyu bilan API ochiq bo'lib, sahifa «Ruxsat yo'q»
 deb turgan edi: huquq MENYUDA, API da va SAHIFADA — uch joyda yoziladi.
 
+**★ TSEX BOSHLIG'I O'Z TSEXIGA HISOBLAYDI — BELGI BILAN** (zavod
+qarori, 2026-11; `workers.payroll_accrue`, sessiyada `payroll.accrue`,
+`erp/auth.js`). Stul tsexida oylikni boshliqning o'zi hisoblaydi. Rol
+buni ajrata olmaydi — belgi XODIMDA (Xodimlar sahifasi, «Ish haqi — o'z
+tsexiga hisoblaydi», standarti `false`; kodga ism yozilmaydi, 4-qoida).
+Faqat `payroll.shop` bor boshliqqa beriladi. Ochiladigani FAQAT
+«Hisoblandi» (`PUT /accrual`, `can_accrue`), doira ko'rishdagi bilan
+BITTA (`tsexlar`) — boshqa tsexning xodimi 403. Boshlang'ich qoldiq,
+fayldan yuklash va «o'tgan oydan ko'chirish» `payroll.manage` da
+qoladi. Audit `accrual` — kim yozgani.
+
 **★ ISHBAY — BO'LIMDAN O'TGANDA O'ZI HISOBLANADI** (zavod qarori,
 2026-11; `sections.piece_rate`, `piece_work`, `sql/cash.sql`). Stul
 tsexida ish DONA bilan to'lanadi, narx bir stul uchun, dollarda:

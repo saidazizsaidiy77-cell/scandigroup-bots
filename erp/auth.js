@@ -20,7 +20,7 @@ async function loadWorker(workerId) {
     `SELECT id, name, phone, tg_id, cash_all_customers, sees_warehouse,
             sees_cash, can_add_supplier,
             can_release, can_release_own, can_request_unit, can_add_customer, mat_scope,
-            sees_cost, mat_approver
+            sees_cost, mat_approver, payroll_accrue
        FROM workers WHERE id = $1 AND active`, [workerId])).rows[0];
   if (!w) return null;
   const [perms, roles, extra] = await Promise.all([
@@ -65,7 +65,13 @@ async function loadWorker(workerId) {
       //  ★ XOM ASHYO TASDIG'I — faqat belgidan (izoh: sql/units.sql).
       //  Hech bir rolda yo'q, administratorda ham: tasdiqlovchi bitta
       //  odam va u Xodimlar sahifasida belgilanadi.
-      .concat(w.mat_approver === true ? ['production.matcheck'] : []),
+      .concat(w.mat_approver === true ? ['production.matcheck'] : [])
+      //  ★ ISH HAQI — O'Z TSEXIGA HISOBLASH (izoh: sql/units.sql).
+      //  Faqat ko'rish huquqi (`payroll.shop`) BOR boshliqqa: doirasiz
+      //  belgi butun zavodning oyligini ochib qo'ymasin.
+      .concat(w.payroll_accrue === true
+        && perms.rows.some((r) => r.permission_code === 'payroll.shop')
+        ? ['payroll.accrue'] : []),
     roles: roles.rows,
     // Usta faqat o'z tsexini ko'rishi uchun: rollardagi eng tor doira
     //  Qo'shimchasi faqat doirasi BOR xodimga qo'shiladi: doirasi yo'q

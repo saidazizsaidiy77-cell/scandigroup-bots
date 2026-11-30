@@ -695,6 +695,15 @@ ALTER TABLE workers ADD COLUMN IF NOT EXISTS
 ALTER TABLE workers ADD COLUMN IF NOT EXISTS
   sees_cost BOOLEAN NOT NULL DEFAULT false;
 
+--  ★ ISH HAQI — O'Z TSEXIGA HISOBLASH (`payroll_accrue`, zavod qarori
+--  2026-11). Tsex boshlig'i o'z odamlarining oyligini KO'RADI
+--  (`payroll.shop`), lekin hisoblashni ba'zi tsexda boshliqning o'zi
+--  yozadi (stul). Rol buni ajrata olmaydi — belgi XODIMDA, standarti
+--  `false` (4-qoida). Belgi bilan sessiyaga `payroll.accrue` qo'shiladi
+--  (`erp/auth.js`): faqat «Hisoblandi», faqat o'z tsexi xodimlariga.
+ALTER TABLE workers ADD COLUMN IF NOT EXISTS
+  payroll_accrue BOOLEAN NOT NULL DEFAULT false;
+
 --  ★ XOM ASHYO TASDIG'I — T/M OMBORGA KIRISHDAN OLDIN (zavod qarori,
 --  2026-11; `modules/units.js`, `/xomtasdiq.html`). Tsex «T/M omborga
 --  jo'natdim» degach konverga yozilgan xom ashyoni belgili xodim ko'rib
