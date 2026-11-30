@@ -463,6 +463,14 @@ qiladi: omborni to'ldiradi va **ta'minotchining oldidagi qarzni
 oshiradi** — xom ashyo kirimi bilan aynan bir xil sabab.
 `v_supplier_debt` va `v_supplier_ledger` ikkala kirimni ham o'qiydi.
 
+**★ SOFA-PUFIK — MATRAS BILAN AYNAN BIR XIL** (zavod qarori, 2026-11;
+`sql/warehouse.sql`, guruh `PUFIK` «Pufik», mahsulot «Sofa-pufik»).
+Boshqa ta'minotchidan tayyor keladi va ma'lum SP larga qo'shib
+beriladi: marshrutsiz konver, T/M ombor «Kirim» tabidan, raqami
+`PF26-0001`. Savdo turkumi YOTOQ — KPI da summasi yotoqxona
+to'plamiga qo'shiladi, donasi yo'q (`kpi_dona = false`, bir martalik
+`pufik-donasiz`).
+
 **★ TA'MINOTCHI HISOBI — HUJJATNING O'Z QATORLARIDAN** (zavod qarori,
 2026-10; `fg_receipt_lines`). Biz matrasni ta'minotchidan sotib olamiz
 va mijozga sotamiz — bular IKKI alohida hisob. Ilgari hujjat

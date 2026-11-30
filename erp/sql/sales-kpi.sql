@@ -244,6 +244,15 @@ BEGIN
     INSERT INTO migration_flags (key) VALUES ('matras-donasiz');
   END IF;
 END $$;
+--  Sofa-pufik ham matras kabi: summasi yotoqxona to'plamida, donasi
+--  «nechta to'plam» degan savolga qo'shilmaydi (izoh: sql/warehouse.sql).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM migration_flags WHERE key = 'pufik-donasiz') THEN
+    UPDATE product_groups SET kpi_dona = false WHERE code = 'PUFIK';
+    INSERT INTO migration_flags (key) VALUES ('pufik-donasiz');
+  END IF;
+END $$;
 
 DROP VIEW IF EXISTS v_sales_kpi_fact CASCADE;
 CREATE VIEW v_sales_kpi_fact AS

@@ -709,6 +709,30 @@ SELECT 'MATRAS', 'Matras', g.id, NULL
   FROM product_groups g WHERE g.code = 'MATRAS'
 ON CONFLICT (sku) DO NOTHING;
 
+-- ═══════════════════ SOTIB OLINADIGAN TAYYOR MAHSULOT — SOFA-PUFIK ═════════════
+--
+--  ★ MATRAS BILAN AYNAN BIR XIL (zavod qarori, 2026-11). Sofa-pufik
+--  boshqa ta'minotchidan TAYYOR keladi va ma'lum SP larga qo'shib
+--  beriladi: konver, marshrutsiz, T/M ombor «Kirim» tabidan
+--  (ta'minotchi qarzi bilan), savdo turkumi YOTOQXONA — KPI da SUMMASI
+--  yotoqxona to'plamiga qo'shiladi, DONASI esa yo'q (`kpi_dona`,
+--  sql/sales-kpi.sql). Raqami `PF26-0001`. Guruh (turi) — «Pufik»,
+--  mahsulot nomi — «Sofa-pufik»: ekranda «Sofa-pufik · Pufik». Faqat BO'SH katak
+--  to'ldiriladi — saytdan o'zgartirilgani qaytarib qo'yilmaydi.
+INSERT INTO product_groups (code, name, line_id, is_set, sort, route_template_id)
+SELECT 'PUFIK', 'Pufik', (SELECT id FROM lines WHERE code = 'L3'),
+       false, 7, NULL
+ WHERE EXISTS (SELECT 1 FROM lines WHERE code = 'L3')
+ON CONFLICT (code) DO NOTHING;
+UPDATE product_groups SET no_prefix = 'PF' WHERE code = 'PUFIK' AND no_prefix IS NULL;
+UPDATE product_groups SET no_width  = 4    WHERE code = 'PUFIK' AND no_width  IS NULL;
+UPDATE product_groups SET sales_category = 'YOTOQ'
+ WHERE code = 'PUFIK' AND sales_category IS NULL;
+INSERT INTO products (sku, name, group_id, route_template_id)
+SELECT 'PUFIK', 'Sofa-pufik', g.id, NULL
+  FROM product_groups g WHERE g.code = 'PUFIK'
+ON CONFLICT (sku) DO NOTHING;
+
 -- ═══════════════════════════════════════════════ MAXSUS BUYURTMA
 --
 --  ★ MAXSUS BUYURTMA (zavod qarori, 2026-11). Eshik ham, individual
