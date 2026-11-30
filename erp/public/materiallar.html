@@ -408,8 +408,9 @@ async function boot() {
          ✎ Boshlang'ich qoldiq</button>
        <button onclick="togriOch()">⚖ Sanoq — qoldiqni to'g'rilash</button>` : '';
   //  ★ TSEX OMBORIDAN TANNARXGA — faqat administrator (izoh:
-  //  modules/materials.js, `/tsex-cogs`).
-  if (App.can('sales.fix') && rows.some((r) => r.shop_id && Number(r.qty) > 0))
+  //  modules/materials.js, `/tsex-cogs`). Tugma DOIM chiziladi: qoldiq
+  //  shu yerda hali yuklanmagan; ro'yxat oyna ochilganda tekshiriladi.
+  if (App.can('sales.fix'))
     $('stockTools').insertAdjacentHTML('beforeend',
       ' <button onclick="tcOch()">↘ Tsex omboridan tannarxga</button>');
   //  Boshlang'ich qoldiq va TALABNOMA oynalaridagi ro'yxat uchun:
@@ -2361,7 +2362,12 @@ function togriSon(i, v) {
 //  bo'ladi (izoh: modules/materials.js, `/tsex-cogs`).
 let tcQator = [];
 function tcOch() {
-  tcQator = rows.filter((r) => r.shop_id && Number(r.qty) > 0).map((r) => ({
+  if (tab !== 'stock')
+    return toast("Avval «Qoldiq» tabini oching", true);
+  const bor = rows.filter((r) => r.shop_id && Number(r.qty) > 0);
+  if (!bor.length)
+    return toast("Ekranda tsex omborining musbat qoldig'i yo'q — tsex omborini tanlang", true);
+  tcQator = bor.map((r) => ({
     warehouse_id: r.warehouse_id, material_id: r.material_id, warehouse: r.warehouse,
     material: r.material, uom: r.uom_name || r.uom, bor: Number(r.qty), qty: '' }));
   $('modalRoot').innerHTML = `
