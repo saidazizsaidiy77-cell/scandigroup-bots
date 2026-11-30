@@ -236,7 +236,14 @@ CREATE INDEX IF NOT EXISTS material_moves_to_idx
 ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_to_kind_check;
 ALTER TABLE material_moves ADD CONSTRAINT material_moves_to_kind_check
   CHECK (to_kind IN ('warehouse', 'supplier', 'order', 'unit', 'writeoff',
-                     'opening', 'cogs'));
+                     'opening', 'cogs', 'toll'));
+--  ★ DAVALCHA (zavod qarori, 2026-11; pastda, «DAVALCHA»): ishlab
+--  chiqaruvchida xom ashyo `toll` ga ketadi (sarflandi), kazirok esa
+--  `toll` dan omborga keladi (yasaldi). Ikkalasi ham hujjatniki.
+ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_from_kind_check;
+ALTER TABLE material_moves ADD CONSTRAINT material_moves_from_kind_check
+  CHECK (from_kind IN ('warehouse', 'supplier', 'order', 'unit', 'writeoff',
+                       'opening', 'toll'));
 
 --  ★ QAYSI HUJJAT — `doc_id` YONIDA `doc_kind`. Ustun boshidanoq
 --  hujjat uchun ajratilgan edi («talabnoma, furnitura yig'imi yoki
@@ -248,7 +255,7 @@ ALTER TABLE material_moves ADD CONSTRAINT material_moves_to_kind_check
 ALTER TABLE material_moves ADD COLUMN IF NOT EXISTS doc_kind TEXT;
 ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_doc_check;
 ALTER TABLE material_moves ADD CONSTRAINT material_moves_doc_check
-  CHECK (doc_kind IS NULL OR doc_kind IN ('receipt', 'request', 'return'));
+  CHECK (doc_kind IS NULL OR doc_kind IN ('receipt', 'request', 'return', 'toll'));
 CREATE INDEX IF NOT EXISTS material_moves_doc_idx
   ON material_moves (doc_kind, doc_id) WHERE doc_id IS NOT NULL;
 
@@ -946,6 +953,93 @@ SELECT r.*,
       JOIN materials mt ON mt.id = mm.material_id
      WHERE mm.doc_kind = 'return' AND mm.doc_id = r.id) i ON true;
 
+-- ═══════════════════════════════════════════════════════ DAVALCHA
+--
+--  ★ XOM ASHYO BIZNIKI, ISH ULARNIKI (zavod qarori, 2026-11). Neksus
+--  Iso va Neksus TH01 tashqi ishlab chiqaruvchiga beriladi, u kazirok
+--  qilib qaytaradi va biz unga faqat ISH HAQINI to'laymiz (donabay).
+--
+--    berish     Xom ashyo ombori → «Ishlab chiqaruvchida» (DAVAL),
+--               omborlar aro ko'chirish — FAQAT administrator
+--    qabul      hujjat `DV26-0001`: kazirok va soni. Me'yor bo'yicha
+--               DAVAL dan xom ashyo ayiriladi (`to_kind = 'toll'`),
+--               kazirok omborga kiradi (`from_kind = 'toll'`) va
+--               tannarxi = xom ashyo + ish haqi
+--    qarz       ta'minotchiga FAQAT ish haqi (`v_supplier_debt`):
+--               xom ashyo puli qarzga ikkinchi marta tushmaydi
+--    qaytarish  ortgani DAVAL → Xom ashyo, yana ko'chirish
+--
+--  Me'yor va narx BAZADA (`toll_products`, `toll_norms`), sahifadan
+--  yoziladi — kodda kazirok nomi ham, raqam ham yo'q.
+CREATE TABLE IF NOT EXISTS toll_products (
+  material_id INT PRIMARY KEY REFERENCES materials(id),
+  rate        NUMERIC(14,4) NOT NULL DEFAULT 0 CHECK (rate >= 0),  -- $ / dona
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_by  INT REFERENCES workers(id),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS toll_norms (
+  product_id  INT NOT NULL REFERENCES toll_products(material_id) ON DELETE CASCADE,
+  material_id INT NOT NULL REFERENCES materials(id),
+  qty         NUMERIC(14,4) NOT NULL CHECK (qty > 0),               -- 1 donaga
+  PRIMARY KEY (product_id, material_id)
+);
+CREATE TABLE IF NOT EXISTS toll_receipts (
+  id                SERIAL PRIMARY KEY,
+  doc_no            TEXT UNIQUE,
+  supplier_id       INT  NOT NULL REFERENCES suppliers(id),
+  from_warehouse_id INT  NOT NULL REFERENCES warehouses(id),
+  warehouse_id      INT  NOT NULL REFERENCES warehouses(id),
+  doc_on            DATE NOT NULL DEFAULT CURRENT_DATE,
+  note              TEXT,
+  status            TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'cancelled')),
+  created_by        INT REFERENCES workers(id),
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  cancelled_by      INT REFERENCES workers(id),
+  cancelled_at      TIMESTAMPTZ,
+  cancel_note       TEXT
+);
+--  Qator hujjat bilan QOTADI: ish haqi narxi keyin o'zgarsa eski
+--  hujjatning qarzi o'zgarmaydi (matras kirimi bilan bir xil sabab).
+CREATE TABLE IF NOT EXISTS toll_receipt_lines (
+  id          SERIAL PRIMARY KEY,
+  receipt_id  INT NOT NULL REFERENCES toll_receipts(id) ON DELETE CASCADE,
+  material_id INT NOT NULL REFERENCES materials(id),
+  qty         NUMERIC(14,3) NOT NULL CHECK (qty > 0),
+  rate        NUMERIC(14,4) NOT NULL,          -- ish haqi, $ / dona
+  raw_usd     NUMERIC(16,2)                    -- sarflangan xom ashyo, $
+);
+CREATE INDEX IF NOT EXISTS toll_receipt_lines_r_idx ON toll_receipt_lines (receipt_id);
+
+DROP VIEW IF EXISTS v_toll_receipts CASCADE;
+CREATE VIEW v_toll_receipts AS
+SELECT r.*,
+       s.name  AS supplier,
+       w.name  AS warehouse,
+       fw.name AS from_warehouse,
+       cw.name AS created_by_name,
+       xw.name AS cancelled_by_name,
+       COALESCE(i.amount, 0)::numeric(16,2) AS amount,     -- ish haqi = qarz
+       COALESCE(i.raw, 0)::numeric(16,2)    AS raw_amount,
+       COALESCE(i.items, '[]'::json)        AS items
+  FROM toll_receipts r
+  JOIN suppliers  s  ON s.id  = r.supplier_id
+  JOIN warehouses w  ON w.id  = r.warehouse_id
+  JOIN warehouses fw ON fw.id = r.from_warehouse_id
+  LEFT JOIN workers cw ON cw.id = r.created_by
+  LEFT JOIN workers xw ON xw.id = r.cancelled_by
+  LEFT JOIN LATERAL (
+    SELECT SUM(ROUND(l.qty * l.rate, 2)) AS amount,
+           SUM(l.raw_usd) AS raw,
+           JSON_AGG(JSON_BUILD_OBJECT(
+             'material_id', l.material_id, 'material', mt.name, 'uom', mt.uom,
+             'qty', l.qty, 'rate', l.rate,
+             'amount', ROUND(l.qty * l.rate, 2), 'raw', l.raw_usd)
+             ORDER BY mt.name) AS items
+      FROM toll_receipt_lines l
+      JOIN materials mt ON mt.id = l.material_id
+     WHERE l.receipt_id = r.id) i ON true;
+
 -- ══════════════════════════════════════════ TA'MINOTCHINING QARZI
 --
 --  ★ IKKALA VIEW HAM `sql/cash.sql` DAN SHU YERGA KO'CHDI. Sabab —
@@ -976,14 +1070,16 @@ SELECT s.id, s.name, s.category, s.opening_debt, s.opening_debt_on,
        --  qoldig'i esa boshqa jadvalda sanaladi, shuning uchun manba ikkita
        --  va ular SHU YERDA qo'shiladi. Bittasi unutilsa oy oxirida
        --  solishtirma dalolatnoma zavodnikidan kam chiqardi.
-       (got.received + gotfg.received)::numeric(16,2) AS received,
+       --  ★ DAVALCHADA ISH HAQI ham «kelgan mol» qatorida: biz unga
+       --  faqat ishini to'laymiz, xom ashyo bizniki (izoh: «DAVALCHA»).
+       (got.received + gotfg.received + toll.received)::numeric(16,2) AS received,
        --  ★ QAYTARILGAN MOL QARZNI KAMAYTIRADI: biz unga qaytarib
        --  bergan mol uchun qarzdor bo'lib turishimiz mumkin emas.
        --  Formula to'ldi:
        --      boshlang'ich + kelgan mol − qaytarilgani − to'langani
        ret.returned,
        (COALESCE(s.opening_debt, 0) + got.received + gotfg.received
-        - ret.returned - pay.paid)::numeric(16,2) AS balance
+        + toll.received - ret.returned - pay.paid)::numeric(16,2) AS balance
   FROM suppliers s
   LEFT JOIN LATERAL (
     SELECT COALESCE(SUM(f.amount_usd), 0)::numeric(16,2) AS paid
@@ -998,6 +1094,10 @@ SELECT s.id, s.name, s.category, s.opening_debt, s.opening_debt_on,
     SELECT COALESCE(SUM(r.amount), 0)::numeric(16,2) AS received
       FROM v_fg_receipts r
      WHERE r.supplier_id = s.id AND r.status = 'ok') gotfg ON true
+  LEFT JOIN LATERAL (
+    SELECT COALESCE(SUM(r.amount), 0)::numeric(16,2) AS received
+      FROM v_toll_receipts r
+     WHERE r.supplier_id = s.id AND r.status = 'ok') toll ON true
   --  Bekor qilingan qaytarish qarzga qaytmaydi: `r.status = 'ok'`.
   LEFT JOIN LATERAL (
     SELECT COALESCE(SUM(r.amount), 0)::numeric(16,2) AS returned
@@ -1087,6 +1187,20 @@ SELECT r.supplier_id,
        r.amount,
        r.doc_no, NULL::int, NULL::int
   FROM v_fg_receipts r
+ WHERE r.status = 'ok' AND r.amount <> 0
+UNION ALL
+--  ★ DAVALCHA — ISH HAQI. Qarzimiz oshadi (HAQDOR); qatorda hujjat
+--  raqami va nima yasalgani.
+SELECT r.supplier_id,
+       r.doc_on,
+       'receipt'::text,
+       ('Ish haqi — ' || r.doc_no || ' · '
+         || (SELECT STRING_AGG(x->>'material' || ' ' || (x->>'qty')::numeric::float8 || ' ta', ', ')
+               FROM json_array_elements(r.items) x))::text,
+       0::numeric(16,2),
+       r.amount,
+       r.doc_no, NULL::int, NULL::int
+  FROM v_toll_receipts r
  WHERE r.status = 'ok' AND r.amount <> 0
 UNION ALL
 --  ★ QAYTARIB BERILGAN MOL — QARZDOR tomonda, to'lov bilan BIR

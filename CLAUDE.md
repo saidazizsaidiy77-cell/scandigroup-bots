@@ -3534,6 +3534,25 @@ ALOHIDA son (`by_month`; bo'lmasa eskicha teng). Jami qoldiqdan ko'p
 emas. Zavod ombori foyda-zararda **«Xom ashyo (zavod ombori)»**
 (manba `xom_eski`), tsex ombori o'z qatorida.
 
+**★ DAVALCHA — XOM ASHYO BIZNIKI, ISH ISHLAB CHIQARUVCHINIKI** (zavod
+qarori, 2026-11; `modules/davalcha.js`, `/davalcha.html`, Ta'minot →
+**«Davalcha»**). Neksus Iso va TH01 tashqi ishlab chiqaruvchiga
+beriladi, u kazirok qilib qaytaradi, unga faqat donabay ish haqi
+to'lanadi. Xom ashyo **«Ishlab chiqaruvchida»** omboriga (`DAVAL`,
+`warehouses.is_toll`) omborlar aro ko'chirish bilan boradi va
+qaytadi — yozish ham, chiqarish ham **FAQAT administrator**
+(`sales.fix`; ombor boshlig'iga berilmaydi). `is_toll` ombor zavod
+omborlariga, kirimga va talabnoma manbasiga tushmaydi. Me'yor (1
+donaga, kg) va ish haqi ($/dona) BAZADA (`toll_products`,
+`toll_norms`), sahifadan yoziladi. **Qabul hujjati `DV26-0001`**:
+me'yor bo'yicha DAVAL dan xom ashyo ayiriladi (`to_kind = 'toll'`;
+yetmasa — kalitdan qat'i nazar — saqlanmaydi), kazirok tanlangan
+omborga kiradi (`from_kind = 'toll'`), narxi = (xom ashyo + ish haqi)
+÷ dona; ta'minotchi qarziga FAQAT ish haqi (`v_toll_receipts`,
+`v_supplier_debt`, lentada «Ish haqi — DV…»). Qator narxi hujjat
+bilan qotadi. Bekor qilinadi (sabab majburiy), kazirokdan berilgan
+bo'lsa — yo'q.
+
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`
 rad etadi va mahsulot nomini yozadi. Shart BITTA joyda (`FURN_KERAK`,

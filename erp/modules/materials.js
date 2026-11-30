@@ -41,7 +41,7 @@ router.get('/ref', need(...VIEW), wrap(async (req, res) => {
     db.query(`SELECT code, name FROM material_uoms ORDER BY sort, name`),
     db.query(
       `SELECT w.id, w.code, w.name, w.shop_id, s.name AS shop, w.is_active,
-              w.owner_shop_id, o.name AS owner_shop,
+              w.owner_shop_id, o.name AS owner_shop, w.is_toll,
               --  ★ OMBOR QAYSI BO'LIMNIKI (izoh: sql/materials.sql):
               --  bo'sh bo'lsa butun tsexniki.
               w.section_id, sc.name AS section
@@ -108,8 +108,9 @@ router.get('/ref', need(...VIEW), wrap(async (req, res) => {
     ? (await db.query(
         `SELECT id, code, name FROM warehouses
           WHERE kind = 'material' AND is_active AND shop_id IS NULL
+            AND NOT is_toll
           ORDER BY sort, name`)).rows
-    : whs.rows.filter((w) => !w.shop_id);
+    : whs.rows.filter((w) => !w.shop_id && !w.is_toll);
 
   res.json({ categories: cats.rows, uoms: uoms.rows, warehouses: whs.rows,
              factory_warehouses: zavodWhs,
@@ -2053,6 +2054,7 @@ router.post('/receipts', need(...MANAGE), wrap(async (req, res) => {
     const wh = (await client.query(
       `SELECT w.id, w.name, w.shop_id FROM warehouses w
         WHERE w.id = $1 AND w.kind = 'material' AND w.is_active
+          AND NOT w.is_toll
           AND ($2::int[] IS NULL
                OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))`,
       [req.body.warehouse_id, whDoira(req)])).rows[0];
@@ -2275,6 +2277,7 @@ router.post('/returns', need(...MANAGE), wrap(async (req, res) => {
     const wh = (await client.query(
       `SELECT w.id, w.name, w.shop_id FROM warehouses w
         WHERE w.id = $1 AND w.kind = 'material' AND w.is_active
+          AND NOT w.is_toll
           AND ($2::int[] IS NULL
                OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))`,
       [req.body.warehouse_id, whDoira(req)])).rows[0];
@@ -2565,7 +2568,7 @@ async function manbaTop(client, idlar, tashqari) {
   const zavod = (await client.query(
     `SELECT id, name FROM warehouses
       WHERE kind = 'material' AND is_active AND shop_id IS NULL
-        AND id <> COALESCE($1, 0)
+        AND NOT is_toll AND id <> COALESCE($1, 0)
       ORDER BY sort, name`, [tashqari || null])).rows;
   if (!zavod.length) throw new Error("Zavod ombori topilmadi");
   const bor = new Set(zavod.map((w) => w.id));
@@ -2578,10 +2581,13 @@ async function manbaTop(client, idlar, tashqari) {
          SELECT s.warehouse_id FROM v_material_stock s
           WHERE s.material_id = m.id AND s.shop_id IS NULL AND s.qty > 0
             AND s.warehouse_id <> COALESCE($2, 0)
+            AND NOT EXISTS (SELECT 1 FROM warehouses x
+                             WHERE x.id = s.warehouse_id AND x.is_toll)
           ORDER BY s.qty DESC, s.warehouse_id LIMIT 1) q ON true
        LEFT JOIN LATERAL (
          SELECT mm.to_id FROM material_moves mm
           JOIN warehouses w ON w.id = mm.to_id AND w.shop_id IS NULL
+                           AND NOT w.is_toll
           WHERE mm.material_id = m.id AND mm.to_kind = 'warehouse'
             AND mm.status = 'ok' AND mm.to_id <> COALESCE($2, 0)
           ORDER BY mm.moved_on DESC, mm.id DESC LIMIT 1) k ON true`,
@@ -3120,6 +3126,17 @@ router.post('/requests/:id/done', need('materials.request', ...MANAGE),
     if (r.status === 'done') throw new Error('Allaqachon chiqarilgan');
     if (!['new', 'ready'].includes(r.status))
       throw new Error('Hujjat yopilgan');
+
+    //  ★ ISHLAB CHIQARUVCHIGA (DAVALCHA) — FAQAT ADMINISTRATOR (zavod
+    //  qarori, 2026-11): xom ashyo zavoddan tashqariga ketadi va ombor
+    //  boshlig'iga bu huquq berilmaydi — hujjatni yozish ham, chiqarish
+    //  ham `sales.fix` da (izoh: modules/davalcha.js).
+    const daval = (await client.query(
+      `SELECT 1 FROM warehouses WHERE id IN ($1, $2) AND is_toll`,
+      [r.from_warehouse_id, r.to_warehouse_id])).rows.length;
+    if (daval && !req.user.permissions.includes('sales.fix'))
+      throw Object.assign(new Error('Ishlab chiqaruvchiga ko\'chirish faqat administratorda'),
+                          { status: 403 });
 
     //  ★ KO'CHIRISHNI MANBA OMBORNING EGASI BAJARADI (zavod qarori,
     //  2026-09). Talabnomani xom ashyo xodimi chiqaradi
