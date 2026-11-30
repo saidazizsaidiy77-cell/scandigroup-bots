@@ -5359,6 +5359,11 @@ shundan chiqadi (`shuSahifa`, `public/app.js`): manzil bir xil VA
 havoladagi har parametr joriy manzilda ham shunday bo'lsa. `?m=`
 tekshirilmaydi — u qaysi BO'LIMDAN kirilganini aytadi, sahifani emas.
 
+**★ OMBORLAR ARO MATERIAL KO'CHIRISH — FAQAT ADMINISTRATOR** (zavod
+qarori, 2026-11; `POST /api/materials/requests`, `kind = 'move'`).
+Talabnoma va qaytarish eskicha; «Ko'chirish» tugmasi boshqa xodimga
+chizilmaydi, server ham 403 beradi (`sales.fix` — faqat administratorda).
+
 **★ MATERIALLAR SPRAVOCHNIGI — MA'LUMOTNOMALARDA.** U kundalik ish
 emas: material bir marta kiritiladi va keyin faqat nomi tuzatiladi —
 katalog va mijozlar ro'yxati bilan bir xil. Ta'minot bo'limida esa kun

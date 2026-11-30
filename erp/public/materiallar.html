@@ -963,7 +963,7 @@ function drawTalab() {
   $('talabTools').innerHTML = yozadi()
     ? `<button class="primary" onclick="talabOch('issue')">+ Talabnoma</button>
        <button onclick="talabOch('return')">Qaytarish</button>
-       <button onclick="talabOch('move')">Ko'chirish</button>` : '';
+       ${App.can('sales.fix') ? `<button onclick="talabOch('move')">Ko'chirish</button>` : ''}` : '';
   if (!rows.length) {
     $('body').innerHTML = "<p class=\"muted\">Talabnoma yo'q."
       + (yozadi() ? " «+ Talabnoma» bilan yozing." : '') + '</p>';

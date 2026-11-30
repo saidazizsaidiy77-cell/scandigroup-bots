@@ -2440,6 +2440,10 @@ router.post('/requests', need('materials.request', ...MANAGE),
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
   const kind = ['return', 'move'].includes(req.body.kind)
     ? req.body.kind : 'issue';
+  //  Omborlar aro ko'chirish — FAQAT administrator (zavod qarori,
+  //  2026-11; `sales.fix` faqat unda). Ekranda tugma ham chizilmaydi.
+  if (kind === 'move' && !req.user.permissions.includes('sales.fix'))
+    return res.status(403).json({ error: "Ko'chirish faqat administratorda" });
 
   const client = await db.connect();
   try {
