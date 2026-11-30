@@ -1564,6 +1564,16 @@ router.post('/furn/eski', need('sales.fix'),
     const wh = (await client.query(
       `SELECT id, name FROM warehouses WHERE code = 'FURN'`)).rows[0];
     if (!wh) throw Object.assign(new Error('Furnitura ombori topilmadi'), { status: 400 });
+    //  ★ QAYTA YOZISH (`?qayta=1`): avvalgi eski chiqim qatorlari bekor
+    //  qilinadi (qoldiq qaytadi) va hisob shu fayldan qayta quriladi —
+    //  bitta tranzaksiyada, ko'rib chiqishda ham (u baribir qaytariladi).
+    const qayta = req.query.qayta === '1';
+    const bor = Number((await client.query(
+      `SELECT COUNT(*)::int AS n FROM material_moves
+        WHERE to_kind = 'cogs' AND status = 'ok'`)).rows[0].n);
+    if (bor && qayta)
+      await client.query(`UPDATE material_moves SET status = 'cancelled'
+                           WHERE to_kind = 'cogs' AND status = 'ok'`);
     const mats = (await client.query(`SELECT id, name, uom FROM materials`)).rows;
     const byNrm = new Map(mats.map((m) => [nrm(m.name), m]));
 
@@ -1590,11 +1600,11 @@ router.post('/furn/eski', need('sales.fix'),
       r.summa = r.price_usd == null ? null : Math.round(r.qty * r.price_usd * 100) / 100;
     }
     const narxsiz = [...new Set(rows.filter((r) => r.price_usd == null).map((r) => r.material))];
-    //  ★ OMBORDA BORI AYIRILADI, YETMAGANI HAM TANNARXGA (zavod qarori,
+    //  ★ OMBORDA BORI AYIRILADI VA FAQAT O'SHA TANNARXGA (zavod qarori,
     //  2026-11). Ombor minusga tushmaydi: har material uchun ombordagi
-    //  qoldiqdan ko'p ayirilmaydi (oylar tartibida), qolgan qismi
-    //  qoldiqqa tegmasdan (`opening` tomoni) faqat tannarxga tushadi.
-    //  Ro'yxatda qaysi materialda qancha yetmagani ko'rinadi.
+    //  qoldiqdan ko'p ayirilmaydi (oylar tartibida); yetmagan qismi
+    //  tannarxga ham YOZILMAYDI. Ro'yxatda qaysi materialda qancha
+    //  yetmagani ko'rinadi.
     const qoldi = new Map(), yetmaydi = [];
     const kerak = new Map();
     rows.forEach((r) => kerak.set(r.material_id,
@@ -1606,21 +1616,21 @@ router.post('/furn/eski', need('sales.fix'),
       qoldi.set(id, b);
       if (k.qty > b) yetmaydi.push({ ...k, bor: b });
     }
+    const omborga = req.query.ombor !== '0';
     rows.forEach((r) => {
       const b = qoldi.get(r.material_id);
       r.ombordan = Math.min(r.qty, b);
       qoldi.set(r.material_id, Math.round((b - r.ombordan) * 1000) / 1000);
+      //  Tannarxga faqat ombordan ayirilgani tushadi.
+      const q = omborga ? r.ombordan : r.qty;
+      r.summa = r.price_usd == null ? null : Math.round(q * r.price_usd * 100) / 100;
     });
     //  ★ «FAQAT TANNARXGA» (`?ombor=0`): ombor qoldig'i o'sha chiqimdan
     //  KEYIN sanalgan bo'lsa (boshlang'ich qoldiq) u allaqachon kam —
     //  ikkinchi marta ayirilmaydi. Tomon `opening`, ombor qoldig'iga
     //  tegmaydi; narx baribir omborning o'rtachasi.
-    const omborga = req.query.ombor !== '0';
-    const bor = Number((await client.query(
-      `SELECT COUNT(*)::int AS n FROM material_moves
-        WHERE to_kind = 'cogs' AND status = 'ok'`)).rows[0].n);
-    if (bor) xatolar.push(`Eski chiqim allaqachon kiritilgan (${bor} qator) — `
-                         + "avval «Harakat» tabidan bekor qiling");
+    if (bor && !qayta) xatolar.push(`Eski chiqim allaqachon kiritilgan (${bor} qator) — `
+                         + "«Qayta yozish» eskisini bekor qilib, shu fayl bilan yozadi");
 
     const oyJami = {};
     rows.forEach((r) => { oyJami[r.moved_on] = (oyJami[r.moved_on] || 0) + (r.summa || 0); });
@@ -1643,12 +1653,13 @@ router.post('/furn/eski', need('sales.fix'),
     for (const r of rows) {
       const omb = omborga ? r.ombordan : 0;
       if (omb > 0) await yoz(r, omb, 'warehouse', '');
-      if (r.qty - omb > 0.0005)
-        await yoz(r, Math.round((r.qty - omb) * 1000) / 1000, 'opening',
-                  omborga ? " — omborda yetmadi, faqat tannarx" : ' — faqat tannarx');
+      //  Ombordan ayirilmagan qism tannarxga YOZILMAYDI (zavod qarori,
+      //  2026-11) — faqat «faqat tannarxga» rejimida (`?ombor=0`).
+      if (!omborga && r.qty > 0.0005) await yoz(r, r.qty, 'opening', ' — faqat tannarx');
     }
     await audit(req, { module: 'materials', action: 'furn-eski', entity: 'material_moves',
-                       payload: { qatorlar: rows.length, oylar: javob.oylar } }, client);
+                       payload: { qatorlar: rows.length, oylar: javob.oylar,
+                                  bekor_qilindi: qayta ? bor : 0 } }, client);
     await client.query('COMMIT');
     res.json({ ...javob, ok: true });
   } catch (e) {
