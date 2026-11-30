@@ -14747,6 +14747,24 @@ test('eski furnitura chiqimi: ombordan ayiriladi, tannarxga oy bo\'yicha', async
   assert.match(pre.xatolar[0], /topilmadi/);
   assert.deepEqual(pre.oylar.map((o) => [o.moved_on, o.summa]),
     [['2026-09-30', 10], ['2026-10-31', 40], ['2026-11-12', 10]]);
+  //  Qoldiq kaliti yoqiq bo'lsa yetmaydiganlar oldindan ro'yxatda
+  await db.query(`INSERT INTO app_settings (key, val) VALUES ('minus_material','1')
+                  ON CONFLICT (key) DO UPDATE SET val = '1'`);
+  const kop = ['Furnitura rasxodi (25.09.2026 – 12.11.2026)',
+    '№;Mahsulot nomi;Birlik;SENTABR;OKTABR', '1;Sinov eski petli;dona;60;50'];
+  const ky = await (await post('/api/materials/furn/eski', kop)).json();
+  assert.deepEqual(ky.yetmaydi.map((x) => [x.material, x.bor, x.qty]),
+    [['Sinov eski petli', 100, 110]]);
+  //  «Faqat tannarxga» — qoldiq yetmasa ham yoziladi, omborga tegmaydi
+  const ft = await post('/api/materials/furn/eski?save=1&ombor=0', kop);
+  assert.equal(ft.status, 200, await ft.clone().text());
+  assert.equal(Number((await H.id(`SELECT qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [wh, m])).qty), 100, 'ombor o\'zgarmadi');
+  assert.equal(Number((await H.id(`SELECT SUM(amount_usd) AS s FROM v_pl_month
+    WHERE kind = 'cogs' AND item_name = 'Furnitura (eski chiqim)'`)).s), 220);
+  await db.query(`UPDATE material_moves SET status = 'cancelled'
+                   WHERE material_id = $1 AND to_kind = 'cogs'`, [m]);
+  await db.query(`UPDATE app_settings SET val = '' WHERE key = 'minus_material'`);
   //  Xato qator bo'lsa saqlanmaydi
   const rad = await post('/api/materials/furn/eski?save=1', csv);
   assert.equal(rad.status, 400);

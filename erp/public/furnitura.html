@@ -215,6 +215,10 @@ async function eskiTekshir(inp) {
   const jami = r.oylar.reduce((a, o) => a + o.summa, 0);
   $('eskiOut').innerHTML = `
     ${r.xatolar.map((x) => `<p class="late" style="margin:4px 0">${esc(x)}</p>`).join('')}
+    ${(r.yetmaydi || []).length ? `<table style="margin:6px 0"><thead><tr><th>Qoldiq yetmaydi</th>
+        <th class="num">Omborda</th><th class="num">Kerak</th></tr></thead><tbody>
+      ${r.yetmaydi.map((x) => `<tr><td>${esc(x.material)}</td><td class="num late">${n3(x.bor)}</td>
+        <td class="num">${n3(x.qty)} ${esc(x.uom || '')}</td></tr>`).join('')}</tbody></table>` : ''}
     ${r.narxsiz.length ? `<p class="late" style="margin:4px 0">Narxi yo'q (summasiz tushadi):
       ${r.narxsiz.map(esc).join(', ')}</p>` : ''}
     <table><thead><tr><th>Oy (sana)</th><th class="num">Tannarxga, $</th></tr></thead><tbody>
@@ -228,16 +232,22 @@ async function eskiTekshir(inp) {
         <td class="num">${pul2(x.price_usd)}</td><td class="num">${pul2(x.summa)}</td></tr>`).join('')}
       </tbody></table></details>
     ${r.xatolar.length ? '' : `<button class="primary" id="eskiSave" style="margin-top:12px"
-       onclick="eskiSaqla()">Omborga ayirish va tannarxga yozish</button>`}`;
+       onclick="eskiSaqla(1)">Omborga ayirish va tannarxga yozish</button>`}
+    ${r.xatolar.some((x) => /topilmadi|allaqachon/.test(x)) ? '' : `<button id="eskiSave0" style="margin-top:12px"
+       onclick="eskiSaqla(0)">Faqat tannarxga yozish (ombor qoldig'iga tegmaydi)</button>
+       <p class="muted" style="font-size:12px">Ombor qoldig'i bu chiqimdan KEYIN sanalgan bo'lsa
+       (boshlang'ich qoldiq) — u allaqachon kam, ikkinchi marta ayirilmaydi.</p>`}`;
 }
-async function eskiSaqla() {
-  if (!confirm("Furnitura omboridan ayirilsin va tannarxga yozilsinmi?")) return;
-  $('eskiSave').disabled = true;
+async function eskiSaqla(omb) {
+  if (!confirm(omb ? "Furnitura omboridan ayirilsin va tannarxga yozilsinmi?"
+                   : "Faqat tannarxga yozilsinmi? Ombor qoldig'i o'zgarmaydi.")) return;
+  document.querySelectorAll('#eskiSave,#eskiSave0').forEach((b) => { b.disabled = true; });
   try {
-    const r = await App.upload('/api/materials/furn/eski?save=1', eskiFayl);
+    const r = await App.upload('/api/materials/furn/eski?save=1' + (omb ? '' : '&ombor=0'), eskiFayl);
     alert(`${r.rows.length} qator yozildi`);
     eskiChiz();
-  } catch (e) { alert(e.message); $('eskiSave').disabled = false; }
+  } catch (e) { alert(e.message);
+    document.querySelectorAll('#eskiSave,#eskiSave0').forEach((b) => { b.disabled = false; }); }
 }
 
 App.start(load, 'materials.view', 'materials.manage');
