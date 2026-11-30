@@ -1680,15 +1680,33 @@ router.post('/furn/eski', need('sales.fix'),
 //  foyda-zararda alohida «Xom ashyo (tsex ombori)» qatoriga tushadi.
 //  Narx — o'sha omborning o'rtacha kirim narxi; qoldiqdan ko'p
 //  chiqarilmaydi. Bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
+//
+//  ★ ZAVOD OMBORIDAN HAM, HAR OYGA O'Z SONI (zavod qarori, 2026-11).
+//  Xom ashyo omboridan ikki material oyma-oy aniq son bilan chiqariladi:
+//  qatorda `by_month` ({'2026-10': q, ...}) — bo'lmasa eskicha teng.
+//  Foyda-zararda zavod ombori «Xom ashyo (zavod ombori)» qatori
+//  (`v_cogs_lines`, manba `xom_eski`).
 router.post('/tsex-cogs', need('sales.fix'), wrap(async (req, res) => {
+  const r3 = (x) => Math.round(Number(x) * 1000) / 1000;
+  const OY = /^\d{4}-\d{2}$/;
+  //  `by_month` — har oyga o'z soni ({'2026-10': 120, '2026-11': 80});
+  //  bo'lmasa `qty` oylarga teng bo'linadi.
   const items = (Array.isArray(req.body.items) ? req.body.items : [])
-    .map((i) => ({ warehouse_id: Number(i.warehouse_id), material_id: Number(i.material_id),
-                   qty: Math.round(Number(i.qty) * 1000) / 1000 }))
+    .map((i) => {
+      const bm = i.by_month && typeof i.by_month === 'object'
+        ? Object.entries(i.by_month).map(([m, q]) => [m, r3(q)]).filter(([, q]) => q > 0)
+        : null;
+      if (bm && bm.some(([m]) => !OY.test(m))) bm.bad = true;
+      return { warehouse_id: Number(i.warehouse_id), material_id: Number(i.material_id),
+               by_month: bm && bm.length ? bm : null, bad: bm?.bad,
+               qty: bm && bm.length ? r3(bm.reduce((a, [, q]) => a + q, 0)) : r3(i.qty) };
+    })
     .filter((i) => i.warehouse_id && i.material_id && i.qty > 0);
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
+  if (items.some((i) => i.bad)) return res.status(400).json({ error: "Oy noto'g'ri" });
   const oylar = (Array.isArray(req.body.months) && req.body.months.length
     ? req.body.months : ['2026-10', '2026-11'])
-    .filter((m) => /^\d{4}-\d{2}$/.test(m));
+    .filter((m) => OY.test(m));
   if (!oylar.length) return res.status(400).json({ error: "Oy noto'g'ri" });
   const oxirgi = (m) => {
     const [y, mm] = m.split('-').map(Number);
@@ -1701,9 +1719,9 @@ router.post('/tsex-cogs', need('sales.fix'), wrap(async (req, res) => {
     const jami = {};
     for (const it of items) {
       const w = (await client.query(
-        `SELECT id, name FROM warehouses WHERE id = $1 AND kind = 'material'
-            AND COALESCE(owner_shop_id, shop_id) IS NOT NULL`, [it.warehouse_id])).rows[0];
-      if (!w) throw Object.assign(new Error('Faqat tsex omboridan'), { status: 400 });
+        `SELECT id, name FROM warehouses WHERE id = $1 AND kind = 'material'`,
+        [it.warehouse_id])).rows[0];
+      if (!w) throw Object.assign(new Error('Faqat xom ashyo omboridan'), { status: 400 });
       const bor = Number((await client.query(
         `SELECT qty FROM v_material_stock WHERE warehouse_id = $1 AND material_id = $2`,
         [w.id, it.material_id])).rows[0]?.qty || 0);
@@ -1714,20 +1732,27 @@ router.post('/tsex-cogs', need('sales.fix'), wrap(async (req, res) => {
           + `${son(it.qty)} chiqarilmoqda`), { status: 400 });
       }
       const narx = await chiqishNarxi(client, w.id, it.material_id);
-      //  Teng bo'linadi; yaxlitlash qoldig'i oxirgi oyga.
-      const bolak = Math.floor(it.qty / oylar.length * 1000) / 1000;
-      let qoldi = it.qty;
-      for (let i = 0; i < oylar.length; i++) {
-        const q = i === oylar.length - 1 ? Math.round(qoldi * 1000) / 1000 : bolak;
-        qoldi -= q;
+      //  Har oyga o'z soni — yoki teng bo'linadi (yaxlitlash qoldig'i
+      //  oxirgi oyga).
+      let reja = it.by_month;
+      if (!reja) {
+        const bolak = Math.floor(it.qty / oylar.length * 1000) / 1000;
+        let qoldi = it.qty;
+        reja = oylar.map((m, i) => {
+          const q = i === oylar.length - 1 ? r3(qoldi) : bolak;
+          qoldi -= q;
+          return [m, q];
+        });
+      }
+      for (const [oy, q] of reja) {
         if (q <= 0) continue;
         await client.query(
           `INSERT INTO material_moves (material_id, from_kind, from_id, to_kind, to_id,
                                        qty, moved_on, note, worker_id, ccy, price)
            VALUES ($1, 'warehouse', $2, 'cogs', NULL, $3, $4, $5, $6,
                    CASE WHEN $7::numeric IS NULL THEN NULL ELSE 'USD' END, $7)`,
-          [it.material_id, w.id, q, oxirgi(oylar[i]), izoh, req.user.id, narx]);
-        jami[oylar[i]] = (jami[oylar[i]] || 0) + (narx == null ? 0 : q * narx);
+          [it.material_id, w.id, q, oxirgi(oy), izoh, req.user.id, narx]);
+        jami[oy] = (jami[oy] || 0) + (narx == null ? 0 : q * narx);
       }
     }
     const oy = Object.entries(jami).map(([m, s]) => ({ month: m, summa: Math.round(s * 100) / 100 }));

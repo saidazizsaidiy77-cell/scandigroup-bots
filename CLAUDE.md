@@ -557,12 +557,12 @@ o'sha zahoti omborga o'tkazadigan tuzatish bor:
 qabul qilish EMAS: marshrut bo'ylab haydab chiqarish yolg'on harakat
 yozardi, o'chirib qayta kiritish esa konveyer raqamini yo'qotardi.
 Turgan bo'limi saqlanadi, shuning uchun ombordan qaytarilsa o'z joyiga
-qaytadi. **Jurnaldagi tugma (🏠) — YOQIQ** (zavod qarori, 2026-11;
-`public/jurnal.html` dagi `FIX_TO_WAREHOUSE = true`): ishlab
+qaytadi. **Jurnaldagi tugma (🏠) yashirilgan** — kerak bo'lganda bir
+martalik yoqiladi (`public/jurnal.html` dagi `FIX_TO_WAREHOUSE` →
+`true`), ish tugagach yana `false` (2026-11: V-018 va ishlab
+chiqarishdagi konverlar shunday tuzatildi). Yoqilganda ishlab
 chiqarishdagi HAR konverda chiziladi (`status = 'production'`), faqat
-`production.manage` da — server ham shuni tekshiradi. Ilgari yashirin
-edi va faqat boshlanmagan konverda chizilardi (V-018); kerak bo'lmasa
-yana `false`.
+`production.manage` da — server ham shuni tekshiradi.
 
 **Ombor tarixida KIM ustuni** — kirimda kim qabul qilgan, chiqimda kim
 chiqargan (`production_units.fg_by` va `ship_by`, ko'chirishda esa
@@ -3527,6 +3527,12 @@ chiqarilmaydi; bekor qilish xom ashyo «Harakat» tabidan (`QOLDA`).
 **Qadoqlash ombori ham** (2026-11): u zavod ombori, tsexi
 `owner_shop_id` da — oyna `shop_id` YOKI `owner_shop_id` bor qatorni
 oladi (qoldiq javobida ikkalasi ham), server sharti bilan bir xil.
+**Zavod omboridan ham, har oyga o'z soni** (zavod qarori, 2026-11;
+tugma endi **«↘ Ombordan tannarxga»**): istalgan xom ashyo ombori
+(Xom ashyo, MDF ham), oynada har material uchun Oktabr va Noyabr
+ALOHIDA son (`by_month`; bo'lmasa eskicha teng). Jami qoldiqdan ko'p
+emas. Zavod ombori foyda-zararda **«Xom ashyo (zavod ombori)»**
+(manba `xom_eski`), tsex ombori o'z qatorida.
 
 **FURNITURASIZ CHIQMAYDI**: belgisi bor guruhning (`needs_hardware` —
 sp, penal, kamod) har mahsulotiga furnitura yozilmaguncha `/ship`

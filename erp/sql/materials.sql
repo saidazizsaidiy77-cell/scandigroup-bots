@@ -1610,9 +1610,12 @@ SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
 UNION ALL
 --  eski furnitura chiqimi va tsex omboridan tannarxga — mahsuloti
 --  noma'lum, chiqqan OYINING tannarxi; manba ombordan: Furnitura ombori
---  `furn_eski`, qolgani (tsex ombori) `tsex_eski`.
+--  `furn_eski`, tsex ombori `tsex_eski`, zavodning boshqa material
+--  ombori (Xom ashyo, MDF) `xom_eski` (zavod qarori, 2026-11).
 SELECT date_trunc('month', n.moved_on)::date, NULL, NULL, NULL,
-       n.summa, CASE WHEN w.code = 'FURN' THEN 'furn_eski' ELSE 'tsex_eski' END, NULL
+       n.summa, CASE WHEN w.code = 'FURN' THEN 'furn_eski'
+                     WHEN COALESCE(w.owner_shop_id, w.shop_id) IS NULL THEN 'xom_eski'
+                     ELSE 'tsex_eski' END, NULL
   FROM narxli n
   LEFT JOIN warehouses w ON w.id = n.from_id
  WHERE n.to_kind = 'cogs';
@@ -1685,11 +1688,13 @@ UNION ALL
 SELECT t.pl_month, 'cogs', 'TANNARX', 'Tannarx', -1, NULL::int,
        COALESCE(sc.name, CASE t.manba WHEN 'furn_eski' THEN 'Furnitura (eski chiqim)'
                                       WHEN 'tsex_eski' THEN 'Xom ashyo (tsex ombori)'
+                                      WHEN 'xom_eski'  THEN 'Xom ashyo (zavod ombori)'
                                       ELSE 'Turkumsiz' END)::text,
        SUM(t.amount)::numeric(16,2),
        COUNT(*)::int,
        COALESCE(sc.sort, CASE t.manba WHEN 'furn_eski' THEN 98
-                                      WHEN 'tsex_eski' THEN 97 ELSE 99 END)::int
+                                      WHEN 'tsex_eski' THEN 97
+                                      WHEN 'xom_eski'  THEN 96 ELSE 99 END)::int
   FROM v_cogs_lines t
   LEFT JOIN products p          ON p.id = t.product_id
   LEFT JOIN product_groups g    ON g.id = p.group_id

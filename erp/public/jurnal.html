@@ -170,9 +170,9 @@ const deb = () => { clearTimeout(timer); timer = setTimeout(load, 350); };
 //  API va uning testi joyida: `POST /api/units/:id/to-warehouse`.
 //
 //  Kerak bo'lsa (masalan V-018, 2026-11) bir martalik yoqiladi va ish
-//  tugagach yana o'chiriladi. 2026-11 dan YOQIQ va ishlab chiqarishdagi
-//  HAR konverda chiziladi (zavod qarori; server ham faqat `production` ni oladi).
-const FIX_TO_WAREHOUSE = true;
+//  tugagach yana o'chiriladi. Yoqilganda ishlab chiqarishdagi HAR konverda
+//  chiziladi (server ham faqat `production` ni oladi).
+const FIX_TO_WAREHOUSE = false;
 
 //  Tayyor mahsulot omborlari — o'sha tugma uchun (izoh: `toWarehouse`).
 let fgHouses = [];

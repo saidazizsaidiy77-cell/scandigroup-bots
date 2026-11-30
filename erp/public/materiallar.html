@@ -412,7 +412,7 @@ async function boot() {
   //  shu yerda hali yuklanmagan; ro'yxat oyna ochilganda tekshiriladi.
   if (App.can('sales.fix'))
     $('stockTools').insertAdjacentHTML('beforeend',
-      ' <button onclick="tcOch()">↘ Tsex omboridan tannarxga</button>');
+      ' <button onclick="tcOch()">↘ Ombordan tannarxga</button>');
   //  Boshlang'ich qoldiq va TALABNOMA oynalaridagi ro'yxat uchun:
   //  qo'lda yozish yo'q. Tsex boshlig'ida `materials.manage` yo'q,
   //  lekin talabnomani AYNAN u yozadi — ro'yxatsiz oyna bo'sh
@@ -2365,64 +2365,67 @@ function togriSon(i, v) {
   }
 }
 
-// ─────────────────────────────────── TSEX OMBORIDAN TANNARXGA (admin)
-//  Konverga biriktirilmagan, tsex omborida qolgan xom ashyo: material
-//  va soni tanlanadi, server har qatorni oktabr va noyabrga teng
-//  bo'ladi (izoh: modules/materials.js, `/tsex-cogs`).
+// ─────────────────────────────────── OMBORDAN TANNARXGA (admin)
+//  Konverga biriktirilmagan xom ashyo (tsex ombori yoki zavod ombori):
+//  har qatorga oktabr va noyabr uchun ALOHIDA son yoziladi (zavod
+//  qarori, 2026-11; izoh: modules/materials.js, `/tsex-cogs`).
+const TC_OYLAR = [['2026-10', 'Oktabr'], ['2026-11', 'Noyabr']];
 let tcQator = [];
 function tcOch() {
   if (tab !== 'stock')
     return toast("Avval «Qoldiq» tabini oching", true);
-  //  Tsexniki — `shop_id` YOKI `owner_shop_id` (Qadoqlash ombori: zavod
-  //  ombori, lekin uni qadoqlash tsexi yuritadi). Server ham shunday.
-  const bor = rows.filter((r) => (r.shop_id || r.owner_shop_id) && Number(r.qty) > 0);
+  const bor = rows.filter((r) => Number(r.qty) > 0);
   if (!bor.length)
-    return toast("Ekranda tsex omborining musbat qoldig'i yo'q — tsex omborini tanlang", true);
+    return toast("Ekranda musbat qoldiq yo'q — omborni tanlang", true);
   tcQator = bor.map((r) => ({
     warehouse_id: r.warehouse_id, material_id: r.material_id, warehouse: r.warehouse,
-    material: r.material, uom: r.uom_name || r.uom, bor: Number(r.qty), qty: '' }));
+    material: r.material, uom: r.uom_name || r.uom, bor: Number(r.qty) }));
   $('modalRoot').innerHTML = `
     <div class="overlay" onclick="if(event.target===this)yop()">
-      <div class="modal" style="max-width:760px">
+      <div class="modal" style="max-width:860px">
         <div class="row" style="justify-content:space-between;margin-bottom:14px">
-          <h1>Tsex omboridan tannarxga</h1>
+          <h1>Ombordan tannarxga</h1>
           <button onclick="yop()">Yopish</button></div>
         <p class="muted" style="margin-bottom:10px">Konverga biriktirilmagan
-          xom ashyo omborda kamayadi va tannarxga tushadi: har qator
-          <b>oktabr va noyabrga teng</b> bo'linadi (oyning oxirgi kuni),
-          foyda-zararda «Xom ashyo (tsex ombori)» qatori. Narx — ombordagi
-          o'rtacha kirim narxi. Ekrandagi tsex omborlari qatorlari.</p>
+          xom ashyo omborda kamayadi va tannarxga tushadi: <b>har oyga o'z
+          soni</b> (oyning oxirgi kuni). Foyda-zararda «Xom ashyo (tsex
+          ombori)» yoki «Xom ashyo (zavod ombori)» qatori. Narx — ombordagi
+          o'rtacha kirim narxi. Ro'yxatni qisqartirish uchun avval qidiruvdan
+          materialni toping.</p>
         <div class="row" style="gap:10px;align-items:flex-end;margin-bottom:10px">
           <div style="flex:1"><label>Izoh</label>
             <input id="tcNote" placeholder="masalan: sarfi yozilmagan qoldiq"></div>
-          <button onclick="tcHamma()">Hammasini to'ldirish</button>
         </div>
-        <div style="max-height:360px;overflow:auto"><table>
+        <div style="max-height:380px;overflow:auto"><table>
           <thead><tr><th>Ombor</th><th>Material</th><th class="num">Omborda</th>
-            <th class="num">Chiqariladi</th></tr></thead>
+            ${TC_OYLAR.map(([, n]) => `<th class="num">${n}</th>`).join('')}</tr></thead>
           <tbody>${tcQator.map((q, i) => `<tr><td class="muted">${esc(q.warehouse)}</td>
             <td>${esc(q.material)}</td>
             <td class="num">${son(q.bor)} <span class="muted">${esc(q.uom || '')}</span></td>
-            <td class="num"><input id="tcQ${i}" type="number" step="any" min="0"
-              max="${q.bor}" style="width:100px"></td></tr>`).join('')}</tbody>
+            ${TC_OYLAR.map(([m]) => `<td class="num"><input class="tcQ" data-i="${i}"
+              data-m="${m}" type="number" step="any" min="0" style="width:90px"></td>`).join('')}
+            </tr>`).join('')}</tbody>
         </table></div>
         <button class="primary" id="tcSave" style="margin-top:14px"
           onclick="tcSaqla()">Tannarxga chiqarish</button>
       </div></div>`;
 }
-function tcHamma() { tcQator.forEach((q, i) => { $('tcQ' + i).value = q.bor; }); }
 async function tcSaqla() {
-  const items = tcQator.map((q, i) => ({ ...q, qty: Number($('tcQ' + i).value) }))
-    .filter((q) => q.qty > 0);
+  const by = {};
+  for (const el of document.querySelectorAll('.tcQ')) {
+    const q = Number(el.value);
+    if (!(q > 0)) continue;
+    (by[el.dataset.i] ||= {})[el.dataset.m] = q;
+  }
+  const items = Object.entries(by).map(([i, bm]) => ({ ...tcQator[i], by_month: bm }));
   if (!items.length) return toast('Son yozilmagan', true);
-  if (items.some((q) => q.qty > q.bor + 0.0005))
-    return toast('Ombordagidan ko\'p chiqarib bo\'lmaydi', true);
-  if (!confirm(`${items.length} ta qator tannarxga chiqarilsinmi?`
-             + '\nOktabr va noyabrga teng bo\'linadi.')) return;
+  const ortiq = items.find((q) => Object.values(q.by_month).reduce((a, b) => a + b, 0) > q.bor + 0.0005);
+  if (ortiq) return toast(`«${ortiq.material}» — ombordagidan ko'p chiqarib bo'lmaydi`, true);
+  if (!confirm(`${items.length} ta material tannarxga chiqarilsinmi?`)) return;
   $('tcSave').disabled = true;
   try {
     const r = await App.api('/api/materials/tsex-cogs', { method: 'POST', body: {
-      items: items.map(({ warehouse_id, material_id, qty }) => ({ warehouse_id, material_id, qty })),
+      items: items.map(({ warehouse_id, material_id, by_month }) => ({ warehouse_id, material_id, by_month })),
       note: $('tcNote').value } });
     toast('Tannarxga yozildi: ' + r.oylar.map((o) => `${o.month} — ${o.summa} $`).join(' · '));
     yop(); await load();
