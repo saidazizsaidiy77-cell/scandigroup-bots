@@ -14957,6 +14957,19 @@ test('davalcha: berish, qabul, qarz va bekor qilish', async () => {
   await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = ANY($1)`, [[iso, th, kaz]]);
 });
 
+//  ★ SOFA-PUFIK (zavod qarori, 2026-11): matras kabi — marshrutsiz,
+//  yotoqxona turkumida, KPI da donasi sanalmaydi.
+test('sofa-pufik: matras kabi guruh', async () => {
+  const g = await H.id(`SELECT g.route_template_id, g.sales_category, g.kpi_dona,
+      g.no_prefix, g.uom, p.id AS pid FROM product_groups g
+      JOIN products p ON p.group_id = g.id AND p.sku = 'PUFIK' WHERE g.code = 'PUFIK'`);
+  assert.equal(g.route_template_id, null);
+  assert.equal(g.sales_category, 'YOTOQ');
+  assert.equal(g.kpi_dona, false);
+  assert.equal(g.no_prefix, 'PF');
+  assert.equal(g.uom, 'dona');
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();
