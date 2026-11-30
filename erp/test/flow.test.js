@@ -8399,18 +8399,19 @@ test('talabnoma: tsexga material zavod omboridan beriladi', async () => {
     `/api/materials/requests/${t.body.id}/ready`)).status, 200);
   assert.equal(await qoldiq(zavod), 100, 'tayyorlash qoldiqqa tegmaydi');
 
-  //  ★ BERILGAN SONI ALOHIDA: 40 so'ralgan, 25 ta berildi.
+  //  ★ BERILGAN SONI ALOHIDA: 40 so'ralgan, 25,5 berildi — KASR ham
+  //  (T26-1317: «1,5» katakda o'qilmay 0 bo'lib ketgan edi).
   const d = await xom('POST', `/api/materials/requests/${t.body.id}/done`, {
-    items: [{ material_id: m.id, qty: 25 }] });
+    items: [{ material_id: m.id, qty: 25.5 }] });
   assert.equal(d.status, 200, d.text);
-  assert.equal(await qoldiq(zavod), 75, 'zavoddan 25 chiqdi');
-  assert.equal(await qoldiq(tsexWh), 25, 'tsexga 25 kirdi');
+  assert.equal(await qoldiq(zavod), 74.5, 'zavoddan 25,5 chiqdi');
+  assert.equal(await qoldiq(tsexWh), 25.5, 'tsexga 25,5 kirdi');
 
   const r2 = (await xom('GET', '/api/materials/requests')).body.rows
     .find((x) => x.id === t.body.id);
   assert.equal(r2.status, 'done');
   assert.equal(Number(r2.items[0].qty), 40, 'so\'ralgani saqlanadi');
-  assert.equal(Number(r2.items[0].issued_qty), 25, 'berilgani alohida');
+  assert.equal(Number(r2.items[0].issued_qty), 25.5, 'berilgani alohida');
 
   //  Ikkinchi marta chiqarib bo'lmaydi.
   assert.equal((await xom('POST',
@@ -8427,8 +8428,8 @@ test('talabnoma: tsexga material zavod omboridan beriladi', async () => {
     `/api/materials/requests/${q.body.id}/ready`)).status, 400);
   assert.equal((await xom('POST',
     `/api/materials/requests/${q.body.id}/done`, {})).status, 200);
-  assert.equal(await qoldiq(tsexWh), 15, 'tsexdan 10 qaytdi');
-  assert.equal(await qoldiq(zavod), 85, 'zavodga qaytib keldi');
+  assert.equal(await qoldiq(tsexWh), 15.5, 'tsexdan 10 qaytdi');
+  assert.equal(await qoldiq(zavod), 84.5, 'zavodga qaytib keldi');
 
   //  ★ «QADOQLASH OMBORI» — ZAVOD OMBORI, LEKIN TSEXNIKI (zavod
   //  qarori, 2026-09). Ta'minotchidan mol to'g'ridan-to'g'ri unga

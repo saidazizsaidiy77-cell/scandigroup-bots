@@ -1526,7 +1526,7 @@ async function talabKor(id) {
             <td class="num">${son(x.qty)}</td>
             ${boshqara() && ochiq ? `<td class="num">
               <input type="number" min="0" step="0.001" class="tGive"
-                data-mat="${x.material_id}" value="${son(x.qty)}"
+                data-mat="${x.material_id}" value="${Number(x.qty)}"
                 style="width:110px;text-align:right"></td>` : ''}
             ${r.status === 'done'
               ? `<td class="num">${x.issued_qty == null ? '—' : son(x.issued_qty)}</td>`
@@ -1587,10 +1587,19 @@ const talabReady = (id) => talabAmal(`/api/materials/requests/${id}/ready`);
 //  ★ BERILGAN SONI ALOHIDA: ombor xodimi 100 so'ralganda 60 ta bera
 //  oladi. Katakchalar so'ralgani bilan to'ldirilgan — hammasini
 //  bergan odam raqamlarni qayta terib o'tirmasin.
-const talabDone = (id) => talabAmal(`/api/materials/requests/${id}/done`, {
-  items: [...document.querySelectorAll('.tGive')].map((el) => ({
-    material_id: Number(el.dataset.mat), qty: Number(el.value) || 0 })),
-});
+//  Bo'sh yoki o'qilmagan katak JIMGINA 0 bo'lmaydi (T26-1317: «1,5»
+//  katakka sig'magan va 0 bo'lib chiqib ketgan) — bermagan bo'lsa 0 yozilsin.
+const talabDone = (id) => {
+  const els = [...document.querySelectorAll('.tGive')];
+  if (els.some((el) => el.value.trim() === '' || !Number.isFinite(Number(el.value)))) {
+    toast("Beriladigan soni bo'sh — bermagan bo'lsangiz 0 yozing", true);
+    return;
+  }
+  return talabAmal(`/api/materials/requests/${id}/done`, {
+    items: els.map((el) => ({
+      material_id: Number(el.dataset.mat), qty: Number(el.value) })),
+  });
+};
 
 const talabRad = (id) => {
   const sabab = prompt('Sabab?');

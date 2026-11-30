@@ -5405,6 +5405,14 @@ o'zi chiqarib yuborishi mumkin edi — belgi olib tashlansa talabnoma va
 qaytarishni YOZOLMAYDI (server 403, tugmalar chizilmaydi), chiqarish va
 sarf joyida. Tsex boshliqlarida yozish ochiq (`materials.request`).
 
+**★ KASR SON — KATAKKA XOM RAQAM** (2026-11; T26-1317). «Beriladi»
+katagi so'ralgan son bilan to'ldiriladi va u `son()` bilan yozilardi —
+«1,5» (vergul). `type="number"` uni o'qimaydi, katak BO'SH qoladi va
+jimgina 0 bo'lib chiqib ketardi: butun sonlar berildi, kasrlari yo'q.
+Endi qiymat `Number(x.qty)`, bo'sh yoki o'qilmagan katak esa yuborilmaydi
+— «bermagan bo'lsangiz 0 yozing». Qoida: `type="number"` ga hech qachon
+formatlangan son yozilmaydi.
+
 **★ MATERIALLAR SPRAVOCHNIGI — MA'LUMOTNOMALARDA.** U kundalik ish
 emas: material bir marta kiritiladi va keyin faqat nomi tuzatiladi —
 katalog va mijozlar ro'yxati bilan bir xil. Ta'minot bo'limida esa kun
