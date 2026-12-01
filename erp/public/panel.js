@@ -258,11 +258,6 @@ const Panel = (() => {
       <i class="kch" style="width:${w(ch)}%"></i>
       ${re ? `<span class="kre" style="left:calc(${w(re)}% - 1px)"></span>` : ''}</div>`;
   };
-  const jCh = tk.reduce((a, r) => a + Number(r.chiqdi_amount || 0), 0);
-  const jZa = tk.reduce((a, r) => a + Number(r.zavodda_amount || 0), 0);
-  const jRe = tk.reduce((a, r) => a + Number(r.reja_amount || 0), 0);
-  const jKe = tk.reduce((a, r) => a + Number(r.keyingi_amount || 0), 0);
-  const jf = foiz(jCh, jRe), jfz = foiz(jCh + jZa, jRe);
   //  ★ PUL TUSHUMI — turkumlar bilan YONMA-YON, lekin jamiga
   //  qo'shilmaydi: u savdo emas, kassaga KELGAN pul. Chiziq o'sha
   //  shaklda: to'q — tushdi, chiziqli — kutilmoqda (pul kirim sanasi
@@ -282,8 +277,20 @@ const Panel = (() => {
       <div class="kqator"><span>Tushsa</span><span><b>${fz == null ? '—' : fz + '%'}</b></span></div>
     </div>`;
   };
-  const jami = `
+  //  ★ JAMI IKKI QATOR (zavod qarori, 2026-12): mehmonxona, yotoqxona,
+  //  stol va stul — zavodning ASOSIY rejasi; maxsus buyurtma (eshik,
+  //  individual mebel) boshqa ish va uning 150 000 $ lik rejasi
+  //  asosiysiga qo'shilsa ikkalasining bajarilishi ham ko'rinmay qolardi.
+  //  Kod `MAXSUS` — savdo turkumining kodi (sql/warehouse.sql).
+  const jamiQator = (nom, rows) => {
+    const jCh = rows.reduce((a, r) => a + Number(r.chiqdi_amount || 0), 0);
+    const jZa = rows.reduce((a, r) => a + Number(r.zavodda_amount || 0), 0);
+    const jRe = rows.reduce((a, r) => a + Number(r.reja_amount || 0), 0);
+    const jKe = rows.reduce((a, r) => a + Number(r.keyingi_amount || 0), 0);
+    const jf = foiz(jCh, jRe), jfz = foiz(jCh + jZa, jRe);
+    return `
     <div class="kjami">
+      ${nom ? `<span class="kjnom">${esc(nom)}</span>` : ''}
       <span><span class="muted">Jami chiqdi</span> <b>${esc(pul(jCh, true))}</b></span>
       <span><span class="muted">Reja</span> <b>${jRe ? esc(pul(jRe, true)) : '—'}</b></span>
       <span><span class="muted">Bajarildi</span> <b>${jf == null ? '—' : jf + '%'}</b></span>
@@ -291,6 +298,13 @@ const Panel = (() => {
         <span class="muted">· ${esc(pul(jCh + jZa, true))}</span></span>` : ''}
       ${zavod && jKe ? `<span><span class="muted">Keyingi oyga</span> <b>${esc(pul(jKe, true))}</b></span>` : ''}
     </div>${bar(jCh, jZa, jRe)}`;
+  };
+  const MAXSUS = 'MAXSUS';
+  const asosiy = tk.filter((r) => r.code !== MAXSUS);
+  const maxsus = tk.filter((r) => r.code === MAXSUS);
+  const jami = maxsus.length && asosiy.length
+    ? jamiQator('Asosiy to\'plamlar', asosiy) + jamiQator('Maxsus buyurtma', maxsus)
+    : jamiQator('', tk);
   //  ★ «ZAVODDA» BOSILSA — QAYSI BUYURTMALAR (zavod qarori, 2026-11;
   //  `zavodda_list`). <details>: holat sahifada saqlanmaydi, ochiq
   //  qolgani qayta chizilganda yopiladi. Zakaz bosilsa buyurtma ochiladi.
