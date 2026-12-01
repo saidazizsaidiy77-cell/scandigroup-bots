@@ -3817,6 +3817,8 @@ ustunini mustaqil SQL bilan solishtiradi.
 Ustun nomlari OY NOMI bilan («Oktabr 1–30» · «Noyabr 1–30» · «Oktabr
 jami»; to'liq oyda faqat nomi) — «o'tgan oy / shu oy» qaysi oy ekanini
 aytmasdi.
+**To'liq oy tanlansa o'tgan oy ham TO'LIQ** (2026-12): teng kunlar faqat
+tugamagan oyda — noyabr (30 kun) oktabrni 1–30 ga qisqartirmaydi.
 
 **★ KPI SAHIFASIDA HAM — TANLANGAN OY BO'YICHA** (zavod qarori,
 2026-11; `GET /api/sales/kpi/umumiy?mon=`, `/savdo-kpi.html`). Shu blok
