@@ -12993,16 +12993,18 @@ test('oylik hisobotlar: turkum, mijoz, yo\'nalish va chiqqan ro\'yxat', async ()
   // ── 1. TURKUM
   const t = await S.oylikTurkumXabari();
   assert.match(t.title, /Turkum bo'yicha savdo/);
-  //  2×150 + 1×100 = 400 — ikkalasi ham SHU oyda chiqqan.
+  //  2×150 + 1×100 = 400 — ikkalasi ham SHU oyda chiqqan. Oyning
+  //  1-kunida «kecha» o'tgan oyga tushadi va faqat 100 qoladi.
+  const OY_SUM = new Date().toISOString().slice(8, 10) === '01' ? 100 : 400;
   assert.equal(son(t.body, "Mehmonxona to'plami")
-             - son(oldin.body, "Mehmonxona to'plami"), 400, t.body);
+             - son(oldin.body, "Mehmonxona to'plami"), OY_SUM, t.body);
   //  Nol turkum ham chiziladi: bo'sh qator savol, yo'q qator yolg'on.
   assert.ok(/Stul: [\d  ]+,\d\d \$/.test(t.body), 'nol turkum ham turadi');
 
   // ── 2. MIJOZLAR — nol turganlari bilan
   const m = await S.oylikMijozXabari();
   const matn = m.map((x) => x.body).join('\n');
-  assert.match(matn, /Oylik sinov mijozi — 400,00 \/ 220,00/, matn.slice(0, 400));
+  assert.match(matn, new RegExp(`Oylik sinov mijozi — ${OY_SUM},00 / 220,00`), matn.slice(0, 400));
   assert.match(matn, /Oylik nol mijozi — 0,00 \/ 0,00/, 'nol mijoz ham yoziladi');
   //  Sarlavhada ikkalasining jami turadi.
   assert.match(m[0].body, /Savdo .* \$ · tushum .* \$/);
@@ -13011,7 +13013,7 @@ test('oylik hisobotlar: turkum, mijoz, yo\'nalish va chiqqan ro\'yxat', async ()
   const k = await S.oylikKanalXabari();
   assert.match(k.title, /Yo'nalish/);
   const B2B = "B2B — diler / do'kon";
-  assert.equal(son(k.body, B2B) - son(oldinK.body, B2B), 400, k.body);
+  assert.equal(son(k.body, B2B) - son(oldinK.body, B2B), OY_SUM, k.body);
   //  Yo'nalish qatori mijozsiz ham turadi: bo'sh katak savol.
   assert.ok(/B2C — chakana: [\d  ]+,\d\d \$/.test(k.body),
     'B2C qatori turadi');

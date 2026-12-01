@@ -2975,7 +2975,11 @@ router.get('/customers/compare', need(...READ), wrap(async (req, res) => {
          FROM m)
      SELECT to_char(cur_from, 'YYYY-MM-DD') AS cur_from, to_char(cur_to, 'YYYY-MM-DD') AS cur_to,
             to_char(prev_from, 'YYYY-MM-DD') AS prev_from,
-            to_char(LEAST(prev_full_to, prev_from + (cur_to - cur_from)), 'YYYY-MM-DD') AS prev_to,
+            --  To'liq oy tanlansa o'tgan oy ham TO'LIQ: noyabr (30 kun)
+            --  oktabrni 1–30 ga qisqartirmasin.
+            to_char(CASE WHEN cur_to < (cur_from + INTERVAL '1 month - 1 day')::date
+                         THEN LEAST(prev_full_to, prev_from + (cur_to - cur_from))
+                         ELSE prev_full_to END, 'YYYY-MM-DD') AS prev_to,
             to_char(prev_full_to, 'YYYY-MM-DD') AS prev_full_to,
             cur_to < (cur_from + INTERVAL '1 month - 1 day')::date AS qisman
        FROM x`, [mon]);

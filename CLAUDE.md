@@ -3817,6 +3817,8 @@ ustunini mustaqil SQL bilan solishtiradi.
 Ustun nomlari OY NOMI bilan («Oktabr 1–30» · «Noyabr 1–30» · «Oktabr
 jami»; to'liq oyda faqat nomi) — «o'tgan oy / shu oy» qaysi oy ekanini
 aytmasdi.
+**To'liq oy tanlansa o'tgan oy ham TO'LIQ** (2026-12): teng kunlar faqat
+tugamagan oyda — noyabr (30 kun) oktabrni 1–30 ga qisqartirmaydi.
 
 **★ KPI SAHIFASIDA HAM — TANLANGAN OY BO'YICHA** (zavod qarori,
 2026-11; `GET /api/sales/kpi/umumiy?mon=`, `/savdo-kpi.html`). Shu blok
@@ -3827,6 +3829,14 @@ joriy oyni, KPI sahifasi tanlanganini so'raydi; test joriy oyda ikkalasini
 solishtiradi. «Chiqdi» oyning ICHIDA (`ship_on < oy + 1 oy`, mahsulot
 va «kim nima» jadvallarida ham); **«Zavodda» va «Chiqsa» faqat JORIY
 oyda** — ular bugungi holat, o'tgan oyning savoli emas.
+
+**★ FAQAT DOLLAR REJASI BO'LSA — FOIZ DOLLARDAN** (zavod qarori,
+2026-12; `pulda`, `Panel.kpiTurkum`). Maxsus buyurtmaga dona rejasi
+qo'yilmaydi (turlari har xil, konver bitta) — reja faqat summada.
+Bajarildi va «Chiqsa» foizi faqat donadan hisoblanardi va kartochka
+«reja qo'yilmagan» deb turardi. Endi dona rejasi yo'q, dollar rejasi
+bor turkumda: bajarildi = chiqdi $ ÷ reja $, chiqsa = (chiqdi $ +
+zavodda $) ÷ reja $, chiziq ham dollarda; yonida «· $» belgisi.
 
 Birinchi ikki urinish (guruh bo'yicha jadval, keyin ikki chiziqli
 grafik) zavodga yoqmadi: savol «nechta sotdik» emas, «reja qanchaga
