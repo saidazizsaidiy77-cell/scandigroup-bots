@@ -3828,6 +3828,14 @@ solishtiradi. «Chiqdi» oyning ICHIDA (`ship_on < oy + 1 oy`, mahsulot
 va «kim nima» jadvallarida ham); **«Zavodda» va «Chiqsa» faqat JORIY
 oyda** — ular bugungi holat, o'tgan oyning savoli emas.
 
+**★ FAQAT DOLLAR REJASI BO'LSA — FOIZ DOLLARDAN** (zavod qarori,
+2026-12; `pulda`, `Panel.kpiTurkum`). Maxsus buyurtmaga dona rejasi
+qo'yilmaydi (turlari har xil, konver bitta) — reja faqat summada.
+Bajarildi va «Chiqsa» foizi faqat donadan hisoblanardi va kartochka
+«reja qo'yilmagan» deb turardi. Endi dona rejasi yo'q, dollar rejasi
+bor turkumda: bajarildi = chiqdi $ ÷ reja $, chiqsa = (chiqdi $ +
+zavodda $) ÷ reja $, chiziq ham dollarda; yonida «· $» belgisi.
+
 Birinchi ikki urinish (guruh bo'yicha jadval, keyin ikki chiziqli
 grafik) zavodga yoqmadi: savol «nechta sotdik» emas, «reja qanchaga
 bajariladi» edi.

@@ -318,19 +318,27 @@ const Panel = (() => {
     //  ham qo'yiladi va «shu turda qancha pul rejasi» degan savolga javob
     //  faqat menejer varaqlarida bo'lingan holda turardi.
     const reS = Number(r.reja_amount) || 0, chS = Number(r.chiqdi_amount) || 0;
-    const f = foiz(ch, re), fz = foiz(ch + za, re);
+    //  ★ FAQAT DOLLAR REJASI BO'LSA — FOIZ DOLLARDAN (zavod qarori,
+    //  2026-12): maxsus buyurtmada dona rejasi yo'q (turlari har xil,
+    //  konver bitta), reja faqat summada. Ilgari foiz faqat donadan
+    //  hisoblanardi va kartochka «reja qo'yilmagan» deb turardi.
+    const zaS = Number(r.zavodda_amount) || 0;
+    const pulda = !re && reS > 0;
+    const f = pulda ? foiz(chS, reS) : foiz(ch, re);
+    const fz = pulda ? foiz(chS + zaS, reS) : foiz(ch + za, re);
     return `<div class="kcard">
       <div class="knom">${esc(r.name)}</div>
       <div class="kfoiz">${f == null ? '<small>reja qo\'yilmagan</small>'
-        : f + '% <small>bajarildi</small>'}</div>
-      ${bar(ch, za, re)}
+        : f + '% <small>bajarildi' + (pulda ? ' · $' : '') + '</small>'}</div>
+      ${pulda ? bar(chS, zaS, reS) : bar(ch, za, re)}
       <div class="kqator"><span>Reja</span><span>${re ? `<b>${son(re)}</b> ${u}` : '—'}${
         reS ? ` · <b>${esc(pul(reS, true))}</b>` : ''}</span></div>
       <div class="kqator"><span>Chiqdi</span><span><b>${son(ch)}</b> ${u} · <b>${esc(pul(chS, true))}</b></span></div>
       ${zavod ? zavoddaRo(r, za, u) : ''}
       ${zavod && (Number(r.keyingi_qty) || Number(r.keyingi_amount)) ? `<div class="kqator">
         <span>Keyingi oyga</span><span><b>${son(Number(r.keyingi_qty) || 0)}</b> ${u} · <b>${esc(pul(Number(r.keyingi_amount) || 0, true))}</b></span></div>` : ''}
-      ${zavod ? `<div class="kqator"><span>Chiqsa</span><span><b>${fz == null ? '—' : fz + '%'}</b></span></div>` : ''}
+      ${zavod ? `<div class="kqator"><span>Chiqsa</span><span><b>${fz == null ? '—' : fz + '%'}</b>${
+        pulda ? ` · ${esc(pul(chS + zaS, true))}` : ''}</span></div>` : ''}
     </div>`;
   }).join('') + tushumKart(tushum)
     || '<p class="muted" style="font-size:13px">Turkum yo\'q.</p>';
