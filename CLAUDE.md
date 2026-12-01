@@ -3838,6 +3838,14 @@ Bajarildi va «Chiqsa» foizi faqat donadan hisoblanardi va kartochka
 bor turkumda: bajarildi = chiqdi $ ÷ reja $, chiqsa = (chiqdi $ +
 zavodda $) ÷ reja $, chiziq ham dollarda; yonida «· $» belgisi.
 
+**★ JAMI IKKI QATOR: ASOSIY VA MAXSUS** (zavod qarori, 2026-12;
+`jamiQator`, `Panel.kpiTurkum`). Tepadagi jami bitta edi va maxsus
+buyurtmaning rejasi (150 000 $) to'rt turkumning rejasiga qo'shilib,
+ikkalasining bajarilishi ham ko'rinmay qolardi. Endi ikki qator,
+har biri o'z chizig'i bilan: **«Asosiy to'plamlar»** (mehmonxona ·
+yotoqxona · stol · stul) va **«Maxsus buyurtma»** (turkum kodi
+`MAXSUS`). Maxsus turkumi bo'lmasa — eskicha bitta qator.
+
 Birinchi ikki urinish (guruh bo'yicha jadval, keyin ikki chiziqli
 grafik) zavodga yoqmadi: savol «nechta sotdik» emas, «reja qanchaga
 bajariladi» edi.
