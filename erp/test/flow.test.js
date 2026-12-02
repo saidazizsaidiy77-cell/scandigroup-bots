@@ -13024,7 +13024,9 @@ test('oylik hisobotlar: turkum, mijoz, yo\'nalish va chiqqan ro\'yxat', async ()
   assert.match(rmatn, /2 ta × 150,00 = 300,00 \$/, rmatn.slice(0, 400));
   assert.match(rmatn, /Oylik sinov mijozi · OYLIK-1/);
   //  Oy boshida chiqqani bu ro'yxatda YO'Q: u kechagi kun emas.
-  assert.ok(!rmatn.includes('OYLIK-2'), 'faqat kechagi kun');
+  //  Oyning 2-kunida «kecha» = oyning 1-kuni, ya'ni OYLIK-2 ham kechagi.
+  if (new Date().toISOString().slice(8, 10) !== '02')
+    assert.ok(!rmatn.includes('OYLIK-2'), 'faqat kechagi kun');
 
   //  Tozalab qo'yamiz: keyingi testlar bu qatorlarni ko'rmasin.
   await db.query(`UPDATE production_units SET status = 'cancelled'
@@ -14970,6 +14972,36 @@ test('sofa-pufik: matras kabi guruh', async () => {
   assert.equal(g.kpi_dona, false);
   assert.equal(g.no_prefix, 'PF');
   assert.equal(g.uom, 'dona');
+});
+
+test('mavjud mahsulot: T/M ombor + ishlab chiqarish, vitrinasiz', async () => {
+  //  ★ ZAVOD QARORI (2026-12). Jami soni va bronda mustaqil SQL bilan
+  //  bir xil bo'lishi kerak; sotuvga = soni − bronda.
+  const { db } = require('../db');
+  const r = await admin('GET', '/api/sales/mavjud');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const { rows } = r.body;
+  const m = (await db.query(
+    `SELECT COALESCE(SUM(u.qty), 0)::numeric AS q,
+            COALESCE(SUM((SELECT SUM(b.qty) FROM unit_reservations b WHERE b.unit_id = u.id)), 0)::numeric AS b
+       FROM production_units u JOIN warehouses w ON w.code = 'TM'
+      WHERE (u.status = 'fg' AND COALESCE(u.warehouse_id, w.id) = w.id)
+         OR u.status = 'production'`)).rows[0];
+  assert.equal(rows.reduce((a, x) => a + Number(x.qty), 0), Number(m.q));
+  assert.equal(rows.reduce((a, x) => a + Number(x.bronda), 0), Number(m.b));
+  assert.ok(rows.every(x => ['fg', 'production'].includes(x.status)));
+  //  T/M dagisi birinchi turadi.
+  const i = rows.findIndex(x => x.status === 'production');
+  assert.ok(i < 0 || rows.slice(i).every(x => x.status === 'production'));
+  //  Tur bo'yicha filtr.
+  if (r.body.turlar.length) {
+    const g = r.body.turlar[0].id;
+    const f = (await admin('GET', '/api/sales/mavjud?group_id=' + g)).body.rows;
+    assert.ok(f.every(x => x.group_id === g));
+    assert.equal(f.length, rows.filter(x => x.group_id === g).length);
+  }
+  //  Huquqsiz xodim (tsex ustasi) ko'rmaydi.
+  assert.equal((await korpus('GET', '/api/sales/mavjud')).status, 403);
 });
 
 test('yakun', async () => {

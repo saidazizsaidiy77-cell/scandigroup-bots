@@ -268,6 +268,47 @@ router.get('/stock', need(...READ), wrap(async (_req, res) => {
   res.json({ rows });
 }));
 
+// ──────────────────────────────────────────────── MAVJUD MAHSULOT
+//  ★ «NIMA BOR VA QACHON BO'LADI» — TURI BO'YICHA (zavod qarori,
+//  2026-12; `/mavjud.html`). Menejerning savoli: «SP dan nechta bor,
+//  nechtasi band, qolgani qachon omborga tushadi va qancha pul
+//  turibdi». Javob ilgari Excel'da qo'lda yig'ilardi. Har konver
+//  (bo'lak) bitta qator: T/M omborda turgani yoki ishlab chiqarishda
+//  yurgani. VITRINA YO'Q — u savdoga chiqmaydi (CANDIDATE_WHERE bilan
+//  bir xil qoida). Sotuvga = soni − bronda. Narx: konverning o'zi →
+//  katalogdagi optom narx (aylanma kapital bilan bir xil tartib);
+//  summa = narx × soni. Sana — `v_unit_register.fg_on` (fakt → reja →
+//  marshrut), jurnal bilan BITTA manba.
+router.get('/mavjud', need(...READ, 'production.reports'), wrap(async (req, res) => {
+  const gid = Number(req.query.group_id) || null;
+  const { rows } = await db.query(
+    `SELECT r.id, r.conveyor_no, r.product, r.product_type, r.group_id, r.uom,
+            NULLIF(TRIM(r.color), '') AS color, NULLIF(TRIM(r.fabric), '') AS fabric,
+            r.status, r.shop, r.section, r.waiting, r.is_stock,
+            to_char(r.fg_on, 'YYYY-MM-DD') AS fg_on, r.fg_src, r.fg_late,
+            r.qty::numeric AS qty,
+            COALESCE((SELECT SUM(b.qty) FROM unit_reservations b
+                       WHERE b.unit_id = r.id), 0)::numeric AS bronda,
+            COALESCE(u.unit_price, p.price_opt)::numeric AS narx
+       FROM v_unit_register r
+       JOIN production_units u ON u.id = r.id
+       JOIN products p         ON p.id = u.product_id
+       JOIN product_groups g   ON g.id = p.group_id
+       JOIN warehouses tmw     ON tmw.code = 'TM'
+      WHERE ((u.status = 'fg' AND COALESCE(u.warehouse_id, tmw.id) = tmw.id)
+             OR u.status = 'production')
+        AND ($1::int IS NULL OR p.group_id = $1)
+      ORDER BY (u.status = 'fg') DESC, r.fg_on NULLS LAST,
+               g.sort, r.product, r.conveyor_no, u.part`, [gid]);
+  const { rows: turlar } = await db.query(
+    `SELECT g.id, g.name, g.uom FROM product_groups g
+      WHERE g.active AND EXISTS (
+        SELECT 1 FROM production_units u JOIN products p ON p.id = u.product_id
+         WHERE p.group_id = g.id AND u.status IN ('fg','production'))
+      ORDER BY g.sort, g.name`);
+  res.json({ rows, turlar });
+}));
+
 // ──────────────────────────────────────────────────────────────── RO'YXAT
 //  «Kutmoqda» — saqlanadigan holat EMAS, bronlardan hisoblanadi: buyurtma
 //  bron qilingan, lekin bronning bir qismi hali ishlab chiqarishda.

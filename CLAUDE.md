@@ -3846,6 +3846,21 @@ har biri o'z chizig'i bilan: **«Asosiy to'plamlar»** (mehmonxona ·
 yotoqxona · stol · stul) va **«Maxsus buyurtma»** (turkum kodi
 `MAXSUS`). Maxsus turkumi bo'lmasa — eskicha bitta qator.
 
+**★ MAVJUD MAHSULOT — TURI BO'YICHA** (zavod qarori, 2026-12;
+`GET /api/sales/mavjud`, `/mavjud.html`, Savdo → «Mavjud mahsulot»).
+Menejerning savoli: «SP dan nechta bor, nechtasi band, qolgani qachon
+omborga tushadi va qancha pul turibdi» — ilgari Excel'da qo'lda
+yig'ilardi. Har konver (bo'lak) bitta qator: T/M omborda turgani
+(tepada) va ishlab chiqarishda yurgani (T/M omborga tushish kuni
+bo'yicha). Ustunlar: qayerda (T/M yoki bo'lim) · soni · bronda ·
+sotuvga (soni − bronda) · T/M omborga (`v_unit_register.fg_on` —
+jurnal bilan bitta manba, kechikkani qizil, zahira «zahira») · narx ·
+summa (narx × soni). Narx — konverniki → `price_opt` (aylanma kapital
+bilan bir xil tartib); narxsizi soni bilan qizil. **Vitrina YO'Q** —
+savdoga chiqmaydi. Tur chiplari va qidiruv; soni o'lchov birligi
+bo'yicha. Huquqi savdo va `production.reports`. Test jami soni va
+bronni mustaqil SQL ga solishtiradi.
+
 Birinchi ikki urinish (guruh bo'yicha jadval, keyin ikki chiziqli
 grafik) zavodga yoqmadi: savol «nechta sotdik» emas, «reja qanchaga
 bajariladi» edi.
