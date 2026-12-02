@@ -33,8 +33,8 @@
   <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:12px">
     <div style="flex:1;min-width:180px"><label>Qidiruv</label>
       <input id="fQ" placeholder="mahsulot, konver, rang" oninput="draw()"></div>
-    <label class="row" style="gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fTm" onchange="draw()"> Faqat T/M omborda</label>
-    <label class="row" style="gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fBosh" onchange="draw()"> Faqat sotuvga borlari</label>
+    <label style="display:flex;align-items:center;gap:6px;margin:0;white-space:nowrap;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fTm" onchange="draw()"> Faqat T/M omborda</label>
+    <label style="display:flex;align-items:center;gap:6px;margin:0;white-space:nowrap;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fBosh" onchange="draw()"> Faqat sotuvga borlari</label>
     <button onclick="window.print()">Chop etish</button>
   </div>
 </div>
@@ -75,16 +75,23 @@ const son = v => num(v, Number(v) % 1 ? 2 : 0);
 const d5 = v => v ? `${v.slice(8,10)}.${v.slice(5,7)}` : '';
 
 let data = { rows: [], turlar: [] };
-let tur = null;   // group_id; null — hammasi
+//  ★ BIR NECHTA TUR BIRGA (zavod qarori, 2026-12): chip bosilsa
+//  tanlovga qo'shiladi yoki olib tashlanadi; «Hammasi» tanlovni
+//  tozalaydi. Ro'yxat bir marta keladi, filtr KLIENTDA (LIMIT yo'q).
+let tur = new Set();   // group_id lar; bo'sh — hammasi
 
 function chips() {
   const t = [{ id: null, name: 'Hammasi' }, ...data.turlar];
-  $('turlar').innerHTML = t.map(x =>
-    `<button class="chip${x.id === tur ? ' on' : ''}" data-id="${x.id ?? ''}">${esc(x.name)}</button>`).join('');
+  $('turlar').innerHTML = t.map(x => {
+    const on = x.id == null ? !tur.size : tur.has(x.id);
+    return `<button class="chip${on ? ' on' : ''}" data-id="${x.id ?? ''}">${esc(x.name)}</button>`;
+  }).join('');
   $('turlar').querySelectorAll('.chip').forEach(b => b.onclick = () => {
-    tur = b.dataset.id ? Number(b.dataset.id) : null;
-    try { localStorage.setItem('mavjud.tur', b.dataset.id); } catch {}
-    load();
+    const id = b.dataset.id ? Number(b.dataset.id) : null;
+    if (id == null) tur.clear();
+    else if (tur.has(id)) tur.delete(id); else tur.add(id);
+    try { localStorage.setItem('mavjud.tur', [...tur].join(',')); } catch {}
+    chips(); draw();
   });
 }
 
@@ -104,6 +111,7 @@ function omborga(r) {
 function rows() {
   const q = $('fQ').value.trim().toLowerCase();
   return data.rows.filter(r =>
+    (!tur.size || tur.has(r.group_id)) &&
     (!$('fTm').checked || r.status === 'fg') &&
     (!$('fBosh').checked || Number(r.qty) > Number(r.bronda)) &&
     (!q || [r.product, r.product_type, r.conveyor_no, r.color, r.fabric]
@@ -150,19 +158,21 @@ function draw() {
     <th class="num">${one ? son(one.soni - one.bron) : ''}</th>
     <th></th><th></th><th class="num">${num(summa)}</th></tr>` : '';
 
-  const nom = tur ? (data.turlar.find(t => t.id === tur) || {}).name : 'Hammasi';
+  const nom = tur.size ? data.turlar.filter(t => tur.has(t.id)).map(t => t.name).join(', ') : 'Hammasi';
   $('printHead').innerHTML = `<b>Mavjud mahsulot · ${esc(nom || '')}</b> · ${new Date().toLocaleString('ru-RU')}`
     + (App.me()?.name ? ` · ${esc(App.me().name)}` : '');
 }
 
 async function load() {
-  data = await App.api('/api/sales/mavjud' + (tur ? `?group_id=${tur}` : ''));
-  if (tur && !data.turlar.some(t => t.id === tur)) { tur = null; return load(); }
+  data = await App.api('/api/sales/mavjud');
+  //  Saqlangan tanlovdan endi yo'q turlar tushib qoladi.
+  tur = new Set([...tur].filter(id => data.turlar.some(t => t.id === id)));
   chips(); draw();
 }
 
 async function boot() {
-  try { const v = localStorage.getItem('mavjud.tur'); if (v) tur = Number(v); } catch {}
+  try { const v = localStorage.getItem('mavjud.tur');
+        if (v) tur = new Set(v.split(',').map(Number).filter(Boolean)); } catch {}
   await load();
 }
 App.start(boot, 'sales.view', 'sales.manage', 'production.reports');
