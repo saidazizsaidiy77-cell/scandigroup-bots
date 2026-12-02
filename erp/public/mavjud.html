@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mavjud mahsulot · ZELTA</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230c0d0f%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23c9a227%27/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f3f2ef">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ZELTA">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js"></script>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand"><span class="dot"></span><h1>Mavjud mahsulot</h1></div>
+  <div class="row"><span class="row" id="erpUser"></span></div>
+</div>
+
+<!--  ★ «NIMA BOR VA QACHON BO'LADI» — TURI BO'YICHA (zavod qarori,
+      2026-12; `GET /api/sales/mavjud`). T/M omborda turgani va ishlab
+      chiqarishda yurgani bitta jadvalda: soni, bronda, sotuvga, T/M
+      omborga tushish kuni, narx va summa. Vitrina yo'q — u savdoga
+      chiqmaydi. -->
+<div id="printHead" class="print-only print-head"></div>
+
+<div class="card">
+  <div class="row" style="flex-wrap:wrap;gap:8px" id="turlar"></div>
+  <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:12px">
+    <div style="flex:1;min-width:180px"><label>Qidiruv</label>
+      <input id="fQ" placeholder="mahsulot, konver, rang" oninput="draw()"></div>
+    <label class="row" style="gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fTm" onchange="draw()"> Faqat T/M omborda</label>
+    <label class="row" style="gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="fBosh" onchange="draw()"> Faqat sotuvga borlari</label>
+    <button onclick="window.print()">Chop etish</button>
+  </div>
+</div>
+
+<div class="grid g3" style="margin-top:16px">
+  <div class="card"><h2>Soni</h2><div class="kpi" id="kSoni">—</div></div>
+  <div class="card"><h2>Bronda</h2><div class="kpi" id="kBron">—</div></div>
+  <div class="card"><h2>Sotuvga</h2><div class="kpi" id="kSot">—</div></div>
+  <div class="card"><h2>Summa</h2><div class="kpi" id="kSum">—<small> $</small></div>
+    <p class="muted" style="margin-top:6px;font-size:12px" id="kSumB"></p></div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="tbox"><table>
+    <thead><tr>
+      <th>Mahsulot</th><th>Qayerda</th>
+      <th class="num">Soni</th><th class="num">Bronda</th><th class="num">Sotuvga</th>
+      <th>T/M omborga</th><th class="num">Narx, $</th><th class="num">Summa, $</th>
+    </tr></thead>
+    <tbody id="tB"></tbody>
+    <tfoot id="tF"></tfoot>
+  </table></div>
+  <p class="muted" style="font-size:12px;margin-top:12px">
+    <b>Sotuvga</b> = soni − bronda. <b>Summa</b> = narx × soni (bron bilan
+    birga). Narx — konverning o'z narxi, bo'lmasa katalogdagi optom narx.
+    <b>T/M omborga</b> — ishlab chiqarishdagi konverning omborga tushish
+    kuni: reja yoki marshrutdan; qizil — kechikkan. Vitrina hisobga
+    olinmaydi.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = (v, d = 0) => (Number(v) || 0).toLocaleString('ru-RU',
+  { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/ /g, ' ');
+const son = v => num(v, Number(v) % 1 ? 2 : 0);
+const d5 = v => v ? `${v.slice(8,10)}.${v.slice(5,7)}` : '';
+
+let data = { rows: [], turlar: [] };
+let tur = null;   // group_id; null — hammasi
+
+function chips() {
+  const t = [{ id: null, name: 'Hammasi' }, ...data.turlar];
+  $('turlar').innerHTML = t.map(x =>
+    `<button class="chip${x.id === tur ? ' on' : ''}" data-id="${x.id ?? ''}">${esc(x.name)}</button>`).join('');
+  $('turlar').querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    tur = b.dataset.id ? Number(b.dataset.id) : null;
+    try { localStorage.setItem('mavjud.tur', b.dataset.id); } catch {}
+    load();
+  });
+}
+
+function qayerda(r) {
+  if (r.status === 'fg') return '<b>T/M</b>';
+  if (!r.section) return '<span class="muted">Boshlanmagan</span>';
+  return `I/Ch <span class="muted">(${esc(r.section)})</span>`;
+}
+function omborga(r) {
+  if (r.status === 'fg') return '<b>T/M</b>';
+  if (r.waiting) return '<span class="muted">zahira</span>';
+  if (!r.fg_on) return '<span class="muted">—</span>';
+  return `<span${r.fg_late ? ' class="late"' : ''}>${d5(r.fg_on)}</span>`
+    + (r.fg_src === 'reja' ? ' <span class="muted" style="font-size:11px">reja</span>' : '');
+}
+
+function rows() {
+  const q = $('fQ').value.trim().toLowerCase();
+  return data.rows.filter(r =>
+    (!$('fTm').checked || r.status === 'fg') &&
+    (!$('fBosh').checked || Number(r.qty) > Number(r.bronda)) &&
+    (!q || [r.product, r.product_type, r.conveyor_no, r.color, r.fabric]
+      .some(v => String(v || '').toLowerCase().includes(q))));
+}
+
+function draw() {
+  const rs = rows();
+  //  Dona bilan komplekt qo'shilmaydi: soni o'lchov birligi bo'yicha.
+  const byU = {}; let summa = 0, narxsiz = 0;
+  for (const r of rs) {
+    const u = byU[r.uom || 'dona'] ||= { soni: 0, bron: 0 };
+    u.soni += Number(r.qty); u.bron += Number(r.bronda);
+    if (r.narx == null) narxsiz++; else summa += Number(r.narx) * Number(r.qty);
+  }
+  const uomTxt = (k) => Object.entries(byU).map(([u, v]) =>
+    `${son(k(v))}<small> ${esc(u)}</small>`).join(' · ') || '0';
+  $('kSoni').innerHTML = uomTxt(v => v.soni);
+  $('kBron').innerHTML = uomTxt(v => v.bron);
+  $('kSot').innerHTML  = uomTxt(v => v.soni - v.bron);
+  $('kSum').innerHTML  = `${num(summa)}<small> $</small>`;
+  $('kSumB').innerHTML = narxsiz ? `<span class="late">${narxsiz} ta konverda narx yo'q</span>` : '';
+
+  $('tB').innerHTML = rs.map(r => {
+    const sot = Number(r.qty) - Number(r.bronda);
+    const extra = [r.product_type, r.color, r.fabric].filter(Boolean).map(esc).join(' · ');
+    return `<tr>
+      <td><b>${esc(r.product)}</b>
+        <div class="muted" style="font-size:12px"><a style="color:inherit" href="/konver.html?no=${encodeURIComponent(r.conveyor_no)}">${esc(r.conveyor_no)}</a>${extra ? ' · ' + extra : ''}</div></td>
+      <td>${qayerda(r)}</td>
+      <td class="num">${son(r.qty)}</td>
+      <td class="num">${Number(r.bronda) ? son(r.bronda) : '<span class="muted">—</span>'}</td>
+      <td class="num"><b>${son(sot)}</b></td>
+      <td>${omborga(r)}</td>
+      <td class="num">${r.narx == null ? '<span class="late">—</span>' : num(r.narx)}</td>
+      <td class="num"><b>${r.narx == null ? '—' : num(Number(r.narx) * Number(r.qty))}</b></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="8" class="muted">Mahsulot yo\'q.</td></tr>';
+
+  const one = Object.keys(byU).length === 1 ? Object.values(byU)[0] : null;
+  $('tF').innerHTML = rs.length ? `<tr><th colspan="2">Jami</th>
+    <th class="num">${one ? son(one.soni) : ''}</th>
+    <th class="num">${one ? son(one.bron) : ''}</th>
+    <th class="num">${one ? son(one.soni - one.bron) : ''}</th>
+    <th></th><th></th><th class="num">${num(summa)}</th></tr>` : '';
+
+  const nom = tur ? (data.turlar.find(t => t.id === tur) || {}).name : 'Hammasi';
+  $('printHead').innerHTML = `<b>Mavjud mahsulot · ${esc(nom || '')}</b> · ${new Date().toLocaleString('ru-RU')}`
+    + (App.me()?.name ? ` · ${esc(App.me().name)}` : '');
+}
+
+async function load() {
+  data = await App.api('/api/sales/mavjud' + (tur ? `?group_id=${tur}` : ''));
+  if (tur && !data.turlar.some(t => t.id === tur)) { tur = null; return load(); }
+  chips(); draw();
+}
+
+async function boot() {
+  try { const v = localStorage.getItem('mavjud.tur'); if (v) tur = Number(v); } catch {}
+  await load();
+}
+App.start(boot, 'sales.view', 'sales.manage', 'production.reports');
+</script>
+</body>
+</html>

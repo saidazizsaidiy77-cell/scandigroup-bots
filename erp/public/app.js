@@ -457,6 +457,13 @@ const App = (() => {
     //  Huquqi `sales.view`/`sales.manage`: har savdo xodimi O'Z
     //  foizini ko'radi, reja qo'yish esa `sales.kpi` da (direktor,
     //  savdo bo'lim boshlig'i, administrator) — chegara SERVERDA.
+    //  ★ MAVJUD MAHSULOT (zavod qarori, 2026-12): turi bo'yicha T/M
+    //  omborda va ishlab chiqarishda nima bor, qancha band, qachon
+    //  omborga tushadi va qancha pul turibdi.
+    { href: '/mavjud.html', mod: 'sales', nav: 'Mavjud mahsulot',
+      title: 'Mavjud mahsulot', lead: 'Turi bo\'yicha',
+      text: "T/M ombor va ishlab chiqarish \u00b7 soni, bronda, sotuvga \u00b7 T/M omborga tushish kuni \u00b7 narx va summa",
+      perm: ['sales.view', 'sales.manage', 'production.reports'] },
     { href: '/savdo-kpi.html', mod: 'sales', nav: 'KPI',
       title: 'Savdo KPI', lead: 'Reja, fakt va bonus',
       text: "Tushum, AKB va segment bo'yicha oylik reja \u00b7 og'irlik bilan umumiy foiz \u00b7 shu bugungacha indeks va prognoz \u00b7 bonus stavkasi",
