@@ -14999,6 +14999,10 @@ test('mavjud mahsulot: T/M ombor + ishlab chiqarish, vitrinasiz', async () => {
     const f = (await admin('GET', '/api/sales/mavjud?group_id=' + g)).body.rows;
     assert.ok(f.every(x => x.group_id === g));
     assert.equal(f.length, rows.filter(x => x.group_id === g).length);
+    //  Bir nechta tur birga.
+    const gs = r.body.turlar.slice(0, 2).map(t => t.id);
+    const f2 = (await admin('GET', '/api/sales/mavjud?group_id=' + gs.join(','))).body.rows;
+    assert.equal(f2.length, rows.filter(x => gs.includes(x.group_id)).length);
   }
   //  Huquqsiz xodim (tsex ustasi) ko'rmaydi.
   assert.equal((await korpus('GET', '/api/sales/mavjud')).status, 403);

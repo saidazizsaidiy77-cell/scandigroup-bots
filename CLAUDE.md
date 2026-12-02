@@ -3860,6 +3860,9 @@ bilan bir xil tartib); narxsizi soni bilan qizil. **Vitrina YO'Q** —
 savdoga chiqmaydi. Tur chiplari va qidiruv; soni o'lchov birligi
 bo'yicha. Huquqi savdo va `production.reports`. Test jami soni va
 bronni mustaqil SQL ga solishtiradi.
+**Bir nechta tur birga** (zavod qarori, 2026-12): chip bosilsa
+tanlovga qo'shiladi/olib tashlanadi, «Hammasi» tozalaydi; filtr
+KLIENTDA, tanlov eslab qolinadi. API `?group_id=1,2` ni ham oladi.
 
 Birinchi ikki urinish (guruh bo'yicha jadval, keyin ikki chiziqli
 grafik) zavodga yoqmadi: savol «nechta sotdik» emas, «reja qanchaga

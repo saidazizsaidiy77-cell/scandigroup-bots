@@ -280,7 +280,9 @@ router.get('/stock', need(...READ), wrap(async (_req, res) => {
 //  summa = narx × soni. Sana — `v_unit_register.fg_on` (fakt → reja →
 //  marshrut), jurnal bilan BITTA manba.
 router.get('/mavjud', need(...READ, 'production.reports'), wrap(async (req, res) => {
-  const gid = Number(req.query.group_id) || null;
+  //  `?group_id=1,2` — bir nechta tur birga; bo'sh — hammasi.
+  const ids = String(req.query.group_id || '').split(',').map(Number).filter(Boolean);
+  const gid = ids.length ? ids : null;
   const { rows } = await db.query(
     `SELECT r.id, r.conveyor_no, r.product, r.product_type, r.group_id, r.uom,
             NULLIF(TRIM(r.color), '') AS color, NULLIF(TRIM(r.fabric), '') AS fabric,
@@ -297,7 +299,7 @@ router.get('/mavjud', need(...READ, 'production.reports'), wrap(async (req, res)
        JOIN warehouses tmw     ON tmw.code = 'TM'
       WHERE ((u.status = 'fg' AND COALESCE(u.warehouse_id, tmw.id) = tmw.id)
              OR u.status = 'production')
-        AND ($1::int IS NULL OR p.group_id = $1)
+        AND ($1::int[] IS NULL OR p.group_id = ANY($1))
       ORDER BY (u.status = 'fg') DESC, r.fg_on NULLS LAST,
                g.sort, r.product, r.conveyor_no, u.part`, [gid]);
   const { rows: turlar } = await db.query(
