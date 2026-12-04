@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savdo grafigi · ZELTA</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230c0d0f%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23c9a227%27/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f3f2ef">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js"></script>
+<script src="/grafik.js"></script>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand"><span class="dot"></span><h1>Savdo grafigi</h1></div>
+  <div class="row"><span class="row" id="erpUser"></span></div>
+</div>
+
+<!--  ★ SAVDO · TUSHUM · QARZ — OYLAR BO'YICHA (zavod qarori, 2026-12;
+      `GET /api/sales/grafik`). Mahsulot turi faqat SAVDO chizig'ini
+      o'zgartiradi: mijozning to'lovi va qarzi mahsulotga bo'linmaydi. -->
+<div class="card">
+  <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+    <div><label>Oydan</label><input id="fFrom" type="month" onchange="load()"></div>
+    <div><label>Oygacha</label><input id="fTo" type="month" onchange="load()"></div>
+    <button onclick="davr(0)">Shu yil</button>
+    <button onclick="davr(-1)">O'tgan yil</button>
+    <div style="min-width:260px;flex:1"><label>Mijoz</label>
+      <input id="fMijoz" list="mijozList" placeholder="Hammasi — yoki mijoz nomini yozing"
+        onchange="mijozTanla()"><datalist id="mijozList"></datalist></div>
+  </div>
+  <label style="margin-top:14px">Mahsulot turi <span class="muted" style="text-transform:none;letter-spacing:0">— faqat savdoga ta'sir qiladi</span></label>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px" id="turlar"></div>
+</div>
+
+<div class="grid g3" style="margin-top:16px" id="jami"></div>
+
+<div class="card" style="margin-top:16px">
+  <h2 id="sarlavha">Savdo va pul tushumi</h2>
+  <div id="chart" style="margin-top:8px"><p class="muted">Yuklanmoqda…</p></div>
+</div>
+
+<div class="grid g3" style="margin-top:16px" id="kartalar"></div>
+
+<div class="card" style="margin-top:16px">
+  <h2>Oylar bo'yicha</h2>
+  <div id="jadval"></div>
+  <p class="muted" style="font-size:12px;margin-top:12px">
+    <b>Savdo</b> — shu oyda chiqib ketgan mahsulot (mijozdan qaytgani
+    qaytgan oyida ayiriladi), foyda-zarar bilan bir xil.
+    <b>Pul tushumi</b> — shu oyda mijozlardan kassaga kelgan pul.
+    <b>Mijozlar qarzi</b> — oy oxiridagi qarzdor mijozlar qarzi jami
+    (Qarzdorlik sahifasi bilan bir xil); u oyma-oy qo'shilmaydi, shuning
+    uchun «Jami» ustunida oxirgi oy turadi.</p>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
+  c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+let d = { rows: [], turlar: [], mijozlar: [] };
+let tur = new Set();   // group_id; bo'sh — hammasi
+let mijoz = null;
+
+function davr(n) {
+  const y = new Date().getFullYear() + n;
+  $('fFrom').value = y + '-01';
+  $('fTo').value = n ? y + '-12' : new Date().toISOString().slice(0, 7);
+  load();
+}
+
+const mijozNom = (c) => c.name + (c.region ? ' · ' + c.region : '');
+function mijozTanla() {
+  const v = $('fMijoz').value.trim();
+  const c = d.mijozlar.find(x => mijozNom(x) === v || x.name === v);
+  mijoz = c ? c.id : null;
+  if (!c) $('fMijoz').value = '';
+  load();
+}
+
+function chips() {
+  const t = [{ id: null, name: 'Hammasi' }, ...d.turlar];
+  $('turlar').innerHTML = t.map(x => {
+    const on = x.id == null ? !tur.size : tur.has(x.id);
+    return `<button class="chip${on ? ' on' : ''}" data-id="${x.id ?? ''}">${esc(x.name)}</button>`;
+  }).join('');
+  $('turlar').querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.id) || null;
+    if (id == null) tur.clear();
+    else tur.has(id) ? tur.delete(id) : tur.add(id);
+    load();
+  });
+}
+
+function draw() {
+  const oylar = d.rows.map(r => r.oy);
+  const S = [
+    { nom: 'Savdo',          rang: '#2b6fd6', chiziq: '',      q: d.rows.map(r => Number(r.savdo)) },
+    { nom: 'Pul tushumi',    rang: '#e8692a', chiziq: '10 7',  q: d.rows.map(r => Number(r.tushum)) },
+    { nom: 'Mijozlar qarzi', rang: '#8a4fbf', chiziq: '3 5',   q: d.rows.map(r => Number(r.qarz)), qoldiq: true },
+  ];
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const nomlar = tur.size ? d.turlar.filter(t => tur.has(t.id)).map(t => t.name).join(', ') : '';
+  const m = d.mijozlar.find(x => x.id === mijoz);
+  $('sarlavha').textContent = 'Savdo va pul tushumi: '
+    + Grafik.oyNom(d.from).toLowerCase() + (d.from.slice(0, 4) !== d.to.slice(0, 4) ? ' ' + d.from.slice(0, 4) : '')
+    + ' – ' + Grafik.oyNom(d.to).toLowerCase() + ' ' + d.to.slice(0, 4)
+    + (m ? ' · ' + m.name : '') + (nomlar ? ' · ' + nomlar : '');
+  $('jami').innerHTML = `
+    <div class="card"><h2>Jami savdo</h2><div class="kpi">${Grafik.son(sum(S[0].q))}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${nomlar ? esc(nomlar) : 'Hamma mahsulot'}</p></div>
+    <div class="card"><h2>Jami pul tushumi</h2><div class="kpi">${Grafik.son(sum(S[1].q))}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${tur.size
+        ? 'Hamma mahsulot uchun — pul turga bo\'linmaydi'
+        : 'Savdoga nisbatan ' + (sum(S[0].q)
+          ? (sum(S[1].q) / sum(S[0].q) * 100).toFixed(1).replace('.', ',') + '%' : '—')}</p></div>
+    <div class="card"><h2>Mijozlar qarzi</h2><div class="kpi">${Grafik.son(S[2].q[S[2].q.length - 1])}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${Grafik.oyNom(d.to)} oxiriga</p></div>`;
+  Grafik.chiz($('chart'), { oylar, seriyalar: S });
+  Grafik.kartalar($('kartalar'), oylar, S);
+  //  Tur tanlanganda savdo bir tur, tushum esa hamma mahsulotniki —
+  //  ularning nisbati noto'g'ri javob bo'lardi, shuning uchun chizilmaydi.
+  Grafik.jadval($('jadval'), oylar, S,
+    tur.size ? null : { nom: 'Tushum ÷ savdo, %', sur: 1, mahraj: 0 });
+}
+
+async function load() {
+  const q = new URLSearchParams();
+  if ($('fFrom').value) q.set('from', $('fFrom').value);
+  if ($('fTo').value)   q.set('to', $('fTo').value);
+  if (tur.size) q.set('group_id', [...tur].join(','));
+  if (mijoz) q.set('customer_id', mijoz);
+  d = await App.api('/api/sales/grafik?' + q);
+  $('fFrom').value = d.from; $('fTo').value = d.to;
+  $('mijozList').innerHTML = d.mijozlar.map(c => `<option value="${esc(mijozNom(c))}">`).join('');
+  tur = new Set([...tur].filter(id => d.turlar.some(t => t.id === id)));
+  chips(); draw();
+}
+
+App.start(load, 'sales.view', 'sales.manage');
+</script>
+</body>
+</html>

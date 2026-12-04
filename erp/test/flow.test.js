@@ -15008,6 +15008,42 @@ test('mavjud mahsulot: T/M ombor + ishlab chiqarish, vitrinasiz', async () => {
   assert.equal((await korpus('GET', '/api/sales/mavjud')).status, 403);
 });
 
+test('grafik: savdo/tushum/qarz va kirim/to\'lov/qarz boshqa hisobotlar bilan bir xil', async () => {
+  //  ★ Grafik o'z raqamini o'ylab topmaydi: savdo — foyda-zarardagi
+  //  savdo, qarz — qarzdorlik sahifasining oxirgi kuni.
+  const yig = (a, k) => a.reduce((s, x) => s + Number(x[k]), 0);
+  const yaqin = (a, b, izoh) => assert.ok(Math.abs(a - b) < 0.01, `${izoh}: ${a} ≠ ${b}`);
+  const g = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12')).body;
+  assert.equal(g.rows.length, 36, '36 oy — har oy o\'z qatori');
+  const pl = (await admin('GET', '/api/cash/pl?from=2025-01&to=2027-12')).body.rows;
+  yaqin(yig(g.rows, 'savdo'), yig(pl.filter(r => r.kind === 'income'), 'amount_usd'), 'savdo = foyda-zarar');
+  assert.ok(yig(g.rows, 'savdo') > 0 && yig(g.rows, 'tushum') > 0, 'sinov bazasida savdo ham, tushum ham bor');
+  const dq = (await admin('GET', '/api/sales/debts?from=2025-01-01&to=2027-12-31')).body.total;
+  yaqin(Number(g.rows[35].qarz), dq.closing_debit, 'oxirgi oy qarzi = qarzdorlik');
+  //  Tur filtri faqat savdoni o'zgartiradi
+  if (g.turlar.length) {
+    const t = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&group_id=' + g.turlar[0].id)).body;
+    assert.ok(yig(t.rows, 'savdo') <= yig(g.rows, 'savdo') + 0.01);
+    yaqin(yig(t.rows, 'tushum'), yig(g.rows, 'tushum'), 'tur tushumga tegmaydi');
+  }
+  //  Oraliq teskari yozilsa ham ochiladi; 36 oydan oshmaydi
+  assert.equal((await admin('GET', '/api/sales/grafik?from=2026-05&to=2026-03')).body.rows.length, 1);
+  assert.equal((await admin('GET', '/api/sales/grafik?from=2020-01&to=2026-12')).body.rows.length, 36);
+
+  const s = (await admin('GET', '/api/purchasing/grafik?from=2025-01&to=2027-12')).body;
+  const sq = (await admin('GET', '/api/purchasing/debts?from=2025-01-01&to=2027-12-31')).body.total;
+  yaqin(Number(s.rows[35].qarz), sq.closing_credit, 'ta\'minot qarzi = qarzdorlik');
+  yaqin(yig(s.rows, 'kirim') - yig(s.rows, 'tolov'), sq.credit - sq.debit, 'kirim − to\'lov = aylanma');
+  if (s.taminotchilar.length) {
+    const id = s.taminotchilar[0].id;
+    const b = (await admin('GET', '/api/purchasing/grafik?from=2025-01&to=2027-12&supplier_id=' + id)).body;
+    assert.ok(yig(b.rows, 'kirim') <= yig(s.rows, 'kirim') + 0.01);
+  }
+  //  Huquqsiz xodim ko'rmaydi
+  assert.equal((await korpus('GET', '/api/sales/grafik')).status, 403);
+  assert.equal((await korpus('GET', '/api/purchasing/grafik')).status, 403);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();
