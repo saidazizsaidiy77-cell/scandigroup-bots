@@ -468,6 +468,12 @@ const App = (() => {
       title: 'Savdo KPI', lead: 'Reja, fakt va bonus',
       text: "Tushum, AKB va segment bo'yicha oylik reja \u00b7 og'irlik bilan umumiy foiz \u00b7 shu bugungacha indeks va prognoz \u00b7 bonus stavkasi",
       perm: ['sales.view', 'sales.manage'] },
+    //  ★ GRAFIK (zavod qarori, 2026-12): savdo, pul tushumi va mijozlar
+    //  qarzi oylar bo'yicha bitta chizmada.
+    { href: '/savdo-grafik.html', mod: 'sales', nav: 'Grafik',
+      title: 'Savdo grafigi', lead: 'Savdo, tushum, qarz',
+      text: "Oylar bo'yicha chiziqli grafik · mahsulot turi va mijoz filtri · tushumning savdoga nisbati",
+      perm: ['sales.view', 'sales.manage'] },
     { href: '/qarzdorlik.html', mod: 'sales', nav: 'Qarzdorlik',
       title: 'Qarzdorlik', lead: 'Oraliq bo\'yicha',
       text: "Davr boshiga \u00b7 qarzdor/haqdor aylanmasi \u00b7 davr oxiriga \u00b7 mijoz kesimida harakatlari bilan",
@@ -653,6 +659,12 @@ const App = (() => {
     { href: '/taminot-qarzdorlik.html', mod: 'supply', nav: 'Qarzdorlik',
       title: "Ta'minot qarzdorligi", lead: 'Kimga qancha qarzmiz',
       text: "Oraliq bo'yicha: davr boshiga \u00b7 davr ichida \u00b7 davr oxiriga",
+      perm: ['purchasing.view', 'purchasing.manage'] },
+    //  \u2605 GRAFIK (zavod qarori, 2026-12): savdo grafigining ko'zgusi \u2014
+    //  kirim, to'langan pul va ta'minotchilarga qarz oylar bo'yicha.
+    { href: '/taminot-grafik.html', mod: 'supply', nav: 'Grafik',
+      title: "Ta'minot grafigi", lead: "Kirim, to'lov, qarz",
+      text: "Oylar bo'yicha chiziqli grafik \u00b7 ta'minotchi filtri \u00b7 to'lovning kirimga nisbati",
       perm: ['purchasing.view', 'purchasing.manage'] },
 
     //  Hali yozilmaganlar — reja sahifasida turadi va nima

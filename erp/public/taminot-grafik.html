@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ta'minot grafigi · ZELTA</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230c0d0f%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23c9a227%27/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f3f2ef">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js"></script>
+<script src="/grafik.js"></script>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand"><span class="dot"></span><h1>Ta'minot grafigi</h1></div>
+  <div class="row"><span class="row" id="erpUser"></span></div>
+</div>
+
+<!--  ★ KIRIM · TO'LOV · QARZ — OYLAR BO'YICHA (zavod qarori, 2026-12;
+      `GET /api/purchasing/grafik`). Savdo grafigining ko'zgusi. -->
+<div class="card">
+  <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+    <div><label>Oydan</label><input id="fFrom" type="month" onchange="load()"></div>
+    <div><label>Oygacha</label><input id="fTo" type="month" onchange="load()"></div>
+    <button onclick="davr(0)">Shu yil</button>
+    <button onclick="davr(-1)">O'tgan yil</button>
+    <div style="min-width:260px;flex:1"><label>Ta'minotchi qo'shish</label>
+      <input id="fTam" list="tamList" placeholder="Hammasi — yoki ta'minotchi nomini yozing"
+        onchange="tamQosh()"><datalist id="tamList"></datalist></div>
+  </div>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px" id="tanlangan"></div>
+</div>
+
+<div class="grid g3" style="margin-top:16px" id="jami"></div>
+
+<div class="card" style="margin-top:16px">
+  <h2 id="sarlavha">Kirim va to'lov</h2>
+  <div id="chart" style="margin-top:8px"><p class="muted">Yuklanmoqda…</p></div>
+</div>
+
+<div class="grid g3" style="margin-top:16px" id="kartalar"></div>
+
+<div class="card" style="margin-top:16px">
+  <h2>Oylar bo'yicha</h2>
+  <div id="jadval"></div>
+  <p class="muted" style="font-size:12px;margin-top:12px">
+    <b>Kirim</b> — shu oyda ta'minotchidan kelgan mol (xom ashyo, tayyor
+    mahsulot, davalcha ish haqi); qaytarib berilgani ayiriladi.
+    <b>To'langan</b> — shu oyda ta'minotchilarga to'langan pul.
+    <b>Ta'minotchilarga qarz</b> — oy oxirida bizning qarzimiz jami
+    (Ta'minot → Qarzdorlik bilan bir xil); u oyma-oy qo'shilmaydi, shuning
+    uchun «Jami» ustunida oxirgi oy turadi.</p>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
+  c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+let d = { rows: [], taminotchilar: [] };
+let tanl = new Set();   // supplier id; bo'sh — hammasi
+
+function davr(n) {
+  const y = new Date().getFullYear() + n;
+  $('fFrom').value = y + '-01';
+  $('fTo').value = n ? y + '-12' : new Date().toISOString().slice(0, 7);
+  load();
+}
+
+const tamNom = (s) => s.name + (s.region ? ' · ' + s.region : '');
+function tamQosh() {
+  const v = $('fTam').value.trim();
+  const s = d.taminotchilar.find(x => tamNom(x) === v || x.name === v);
+  $('fTam').value = '';
+  if (s) { tanl.add(s.id); load(); }
+}
+function tamOl(id) { tanl.delete(id); load(); }
+
+function chips() {
+  const t = d.taminotchilar.filter(s => tanl.has(s.id));
+  $('tanlangan').innerHTML = t.length
+    ? t.map(s => `<button class="chip on" onclick="tamOl(${s.id})" title="Olib tashlash">${esc(s.name)} ✕</button>`).join('')
+      + `<button class="chip" onclick="tanl.clear();load()">Hammasi</button>`
+    : '<span class="muted" style="font-size:13px">Hamma ta\'minotchi</span>';
+}
+
+function draw() {
+  const oylar = d.rows.map(r => r.oy);
+  const S = [
+    { nom: 'Kirim',                 rang: '#2b6fd6', chiziq: '',     q: d.rows.map(r => Number(r.kirim)) },
+    { nom: "To'langan",             rang: '#e8692a', chiziq: '10 7', q: d.rows.map(r => Number(r.tolov)) },
+    { nom: "Ta'minotchilarga qarz", rang: '#8a4fbf', chiziq: '3 5',  q: d.rows.map(r => Number(r.qarz)), qoldiq: true },
+  ];
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const nomlar = d.taminotchilar.filter(s => tanl.has(s.id)).map(s => s.name).join(', ');
+  $('sarlavha').textContent = "Kirim va to'lov: "
+    + Grafik.oyNom(d.from).toLowerCase() + (d.from.slice(0, 4) !== d.to.slice(0, 4) ? ' ' + d.from.slice(0, 4) : '')
+    + ' – ' + Grafik.oyNom(d.to).toLowerCase() + ' ' + d.to.slice(0, 4)
+    + (nomlar ? ' · ' + nomlar : '');
+  $('jami').innerHTML = `
+    <div class="card"><h2>Jami kirim</h2><div class="kpi">${Grafik.son(sum(S[0].q))}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${nomlar ? esc(nomlar) : "Hamma ta'minotchi"}</p></div>
+    <div class="card"><h2>Jami to'langan</h2><div class="kpi">${Grafik.son(sum(S[1].q))}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">Kirimga nisbatan ${sum(S[0].q)
+        ? (sum(S[1].q) / sum(S[0].q) * 100).toFixed(1).replace('.', ',') + '%' : '—'}</p></div>
+    <div class="card"><h2>Ta'minotchilarga qarz</h2><div class="kpi">${Grafik.son(S[2].q[S[2].q.length - 1])}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${Grafik.oyNom(d.to)} oxiriga</p></div>`;
+  Grafik.chiz($('chart'), { oylar, seriyalar: S });
+  Grafik.kartalar($('kartalar'), oylar, S);
+  Grafik.jadval($('jadval'), oylar, S, { nom: "To'lov ÷ kirim, %", sur: 1, mahraj: 0 });
+}
+
+async function load() {
+  const q = new URLSearchParams();
+  if ($('fFrom').value) q.set('from', $('fFrom').value);
+  if ($('fTo').value)   q.set('to', $('fTo').value);
+  if (tanl.size) q.set('supplier_id', [...tanl].join(','));
+  d = await App.api('/api/purchasing/grafik?' + q);
+  $('fFrom').value = d.from; $('fTo').value = d.to;
+  $('tamList').innerHTML = d.taminotchilar.map(s => `<option value="${esc(tamNom(s))}">`).join('');
+  chips(); draw();
+}
+
+App.start(load, 'purchasing.view', 'purchasing.manage');
+</script>
+</body>
+</html>

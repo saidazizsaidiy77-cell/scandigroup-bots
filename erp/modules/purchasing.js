@@ -360,4 +360,58 @@ router.get('/suppliers/export', need('purchasing.view', 'purchasing.manage'),
     res.send('\uFEFF' + [head.map(csvCell).join(';'), ...body].join('\r\n') + '\r\n');
   }));
 
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 GRAFIK \u2014 KIRIM, TO'LOV, QARZ
+//
+//  \u2605 ZAVOD QARORI (2026-12): savdo grafigining ko'zgusi. Oylar bo'yicha
+//  KIRIM (kelgan mol, tayyor mahsulot, davalcha ish haqi; qaytarilgani
+//  ayiriladi), TO'LANGAN pul va oy oxiridagi QARZIMIZ. Hammasi qarzdorlik
+//  lentasidan (`v_supplier_ledger`) \u2014 Ta'minot \u2192 Qarzdorlik bilan bir xil
+//  raqam. Filtr: oy oralig'i va bir yoki bir nechta ta'minotchi.
+router.get('/grafik', need(...SEE), wrap(async (req, res) => {
+  const ok = (s) => (/^\d{4}-\d{2}$/.test(String(s || '')) ? s : null);
+  const b = new Date();
+  const to = ok(req.query.to)
+    || `${b.getUTCFullYear()}-${String(b.getUTCMonth() + 1).padStart(2, '0')}`;
+  let from = ok(req.query.from) || `${to.slice(0, 4)}-01`;
+  if (from > to) from = to;
+  const [y, m] = to.split('-').map(Number);
+  const eng = new Date(Date.UTC(y, m - 36, 1)).toISOString().slice(0, 7);
+  if (from < eng) from = eng;
+  const ids = String(req.query.supplier_id || '').split(',').map(Number).filter(Boolean);
+
+  const { rows } = await db.query(
+    `WITH oy AS (
+       SELECT generate_series($1::date, $2::date, interval '1 month')::date AS m),
+     lenta AS (
+       SELECT l.* FROM v_supplier_ledger l
+         JOIN suppliers s ON s.id = l.supplier_id
+        WHERE s.active AND ($3::int[] IS NULL OR s.id = ANY($3))),
+     aylanma AS (
+       SELECT date_trunc('month', on_date)::date AS m,
+              SUM(credit - debit) FILTER (WHERE kind NOT IN ('opening', 'payment')) AS kirim,
+              SUM(debit - credit) FILTER (WHERE kind = 'payment') AS tolov
+         FROM lenta
+        WHERE on_date >= $1::date AND on_date < $2::date + interval '1 month'
+        GROUP BY 1),
+     --  Oy oxiridagi qarzimiz: har ta'minotchining saldosi, faqat biz
+     --  QARZDOR bo'lganlari (oldindan to'langani qarzni yashirmasin).
+     saldo AS (
+       SELECT oy.m, l.supplier_id, SUM(l.credit - l.debit) AS b
+         FROM oy JOIN lenta l ON l.on_date < oy.m + interval '1 month'
+        GROUP BY 1, 2),
+     qarz AS (
+       SELECT m, SUM(b) FILTER (WHERE b > 0) AS s FROM saldo GROUP BY 1)
+     SELECT to_char(oy.m, 'YYYY-MM') AS oy,
+            COALESCE(a.kirim, 0)::numeric(16,2) AS kirim,
+            COALESCE(a.tolov, 0)::numeric(16,2) AS tolov,
+            COALESCE(q.s, 0)::numeric(16,2)     AS qarz
+       FROM oy
+       LEFT JOIN aylanma a ON a.m = oy.m
+       LEFT JOIN qarz q    ON q.m = oy.m
+      ORDER BY oy.m`, [from + '-01', to + '-01', ids.length ? ids : null]);
+  const { rows: taminotchilar } = await db.query(
+    `SELECT id, name, region FROM suppliers WHERE active ORDER BY name`);
+  res.json({ from, to, rows, taminotchilar });
+}));
+
 module.exports = router;

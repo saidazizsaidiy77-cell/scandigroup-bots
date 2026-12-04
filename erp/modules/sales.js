@@ -4164,6 +4164,105 @@ async function chiqqanRoyxatXabari(client) {
                   satrlar, bosh);
 }
 
+// ══════════════════════════════════════════ GRAFIK — SAVDO, TUSHUM, QARZ
+//
+//  ★ ZAVOD QARORI (2026-12): oylar bo'yicha uchta chiziq bitta grafikda —
+//  chiqib ketgan SAVDO, kassaga kelgan TUSHUM va oy oxiridagi MIJOZLAR
+//  QARZI. Savdo foyda-zarar bilan bir xil manbadan (chiqqan konver,
+//  qaytgani qaytgan oyida ayiriladi); tushum va qarz — qarzdorlik
+//  lentasidan (`v_customer_ledger`), ya'ni Qarzdorlik sahifasi bilan bir
+//  xil raqam.
+//
+//  Filtr: oy oralig'i, mahsulot turi (faqat SAVDOga — to'lov va qarz
+//  mahsulotga bo'linmaydi) va mijoz (uchalasiga). Kanal va «faqat
+//  o'zinikini» chegarasi qarzdorlik bilan bir xil.
+const oyOraliq = (q) => {
+  const ok = (s) => (/^\d{4}-\d{2}$/.test(String(s || '')) ? s : null);
+  const b = new Date();
+  const to = ok(q.to) || `${b.getUTCFullYear()}-${String(b.getUTCMonth() + 1).padStart(2, '0')}`;
+  let from = ok(q.from) || `${to.slice(0, 4)}-01`;
+  if (from > to) from = to;
+  //  36 oydan ortiq bo'lsa boshini qisqartiramiz — grafik o'qilmay qoladi
+  const [y, m] = to.split('-').map(Number);
+  const eng = new Date(Date.UTC(y, m - 36, 1)).toISOString().slice(0, 7);
+  if (from < eng) from = eng;
+  return { from, to };
+};
+
+router.get('/grafik', need(...READ), wrap(async (req, res) => {
+  const { from, to } = oyOraliq(req.query);
+  const gids = String(req.query.group_id || '').split(',').map(Number).filter(Boolean);
+  const cust = Number(req.query.customer_id) || null;
+  const chans = channelsOf(req), own = ownOf(req);
+  const p = [from + '-01', to + '-01', gids.length ? gids : null, cust, chans, own];
+  //  Mijoz doirasi: kanal va «o'zinikini» chegarasi + tanlangan mijoz
+  const MIJOZ = `($4::int IS NULL OR c.id = $4)
+     AND ($5::text[] IS NULL OR c.channel = ANY($5))
+     AND ($6::int IS NULL OR $6 IN (c.manager_id, c.manager2_id))`;
+  const { rows } = await db.query(
+    `WITH oy AS (
+       SELECT generate_series($1::date, $2::date, interval '1 month')::date AS m),
+     savdo AS (
+       SELECT date_trunc('month', x.on_date)::date AS m, SUM(x.amount) AS s
+         FROM (
+           SELECT u.ship_on AS on_date, u.product_id, u.customer_id, u.total_amount AS amount
+             FROM production_units u
+            WHERE u.status = 'shipped' AND u.ship_on IS NOT NULL
+              AND u.total_amount IS NOT NULL
+           UNION ALL
+           SELECT r.ret_on, u.product_id, u.customer_id, -(i.qty * COALESCE(i.price, 0))
+             FROM cust_return_items i
+             JOIN cust_returns r     ON r.id = i.return_id AND r.status = 'accepted'
+             JOIN production_units u ON u.id = i.unit_id) x
+         JOIN products p ON p.id = x.product_id
+         LEFT JOIN customers c ON c.id = x.customer_id
+        WHERE x.on_date >= $1::date AND x.on_date < $2::date + interval '1 month'
+          AND ($3::int[] IS NULL OR p.group_id = ANY($3))
+          --  Doirasi yo'q xodim mijozsiz konverni ham ko'radi (foyda-zarar
+          --  bilan bir xil); doirasi bor xodim yoki mijoz tanlansa — faqat
+          --  o'sha mijozlarniki.
+          AND (($4::int IS NULL AND $5::text[] IS NULL AND $6::int IS NULL)
+               OR (c.id IS NOT NULL AND ${MIJOZ}))
+        GROUP BY 1),
+     lenta AS (
+       SELECT l.* FROM v_customer_ledger l
+         JOIN customers c ON c.id = l.customer_id
+        WHERE c.active AND ${MIJOZ}),
+     tushum AS (
+       SELECT date_trunc('month', on_date)::date AS m, SUM(credit - debit) AS s
+         FROM lenta
+        WHERE kind = 'payment'
+          AND on_date >= $1::date AND on_date < $2::date + interval '1 month'
+        GROUP BY 1),
+     --  Oy oxiridagi qarz: har mijozning saldosi, faqat QARZDORLARI
+     --  qo'shiladi (Qarzdorlik sahifasidagi «qarzdor» jami bilan bir xil).
+     saldo AS (
+       SELECT oy.m, l.customer_id, SUM(l.debit - l.credit) AS b
+         FROM oy JOIN lenta l ON l.on_date < oy.m + interval '1 month'
+        GROUP BY 1, 2),
+     qarz AS (
+       SELECT m, SUM(b) FILTER (WHERE b > 0) AS s FROM saldo GROUP BY 1)
+     SELECT to_char(oy.m, 'YYYY-MM') AS oy,
+            COALESCE(savdo.s, 0)::numeric(16,2)  AS savdo,
+            COALESCE(tushum.s, 0)::numeric(16,2) AS tushum,
+            COALESCE(qarz.s, 0)::numeric(16,2)   AS qarz
+       FROM oy
+       LEFT JOIN savdo  ON savdo.m  = oy.m
+       LEFT JOIN tushum ON tushum.m = oy.m
+       LEFT JOIN qarz   ON qarz.m   = oy.m
+      ORDER BY oy.m`, p);
+  const { rows: turlar } = await db.query(
+    `SELECT g.id, g.name FROM product_groups g
+      WHERE EXISTS (SELECT 1 FROM products p WHERE p.group_id = g.id)
+      ORDER BY g.name`);
+  const { rows: mijozlar } = await db.query(
+    `SELECT c.id, c.name, c.region FROM customers c
+      WHERE c.active AND ($1::text[] IS NULL OR c.channel = ANY($1))
+        AND ($2::int IS NULL OR $2 IN (c.manager_id, c.manager2_id))
+      ORDER BY c.name`, [chans, own]);
+  res.json({ from, to, rows, turlar, mijozlar });
+}));
+
 module.exports = router;
 //  ★ HOLAT NAVBATGA HAM BERILADI (zavod qarori, 2026-09).
 //
