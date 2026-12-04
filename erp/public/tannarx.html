@@ -13,6 +13,9 @@
 .down{color:var(--ok);font-weight:600}
 tr.k-row{cursor:pointer}
 tr.k-det>td{background:var(--surface-2)}
+/*  Bitta konverni chop etish: qog'ozda faqat uning varag'i qoladi,
+    ortidagi ro'yxat chiqmaydi (belgi BODY da, `kchop`). */
+@media print{ body.kchop>*:not(#kPrint){display:none!important} }
 </style>
 <script src="/app.js"></script>
 </head>
@@ -24,6 +27,7 @@ tr.k-det>td{background:var(--surface-2)}
 </div>
 
 <div id="printHead" class="print-only print-head"></div>
+<div id="kPrint" class="print-only"></div>
 
 <div class="card">
   <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
@@ -205,7 +209,7 @@ function detalSarf() {
   if (det.error) return esc(det.error);
   if (!det.rows.length) return '<span class="muted">Material biriktirilmagan.</span>';
   const p = det.prev_no;
-  return `<table style="background:transparent">
+  return `${chopTugma()}<table style="background:transparent">
     <thead><tr><th>Material</th><th class="num">Donaga soni</th>
       ${p ? `<th class="num">${esc(p)}: donaga</th><th>Farq</th>` : ''}</tr></thead>
     <tbody>${det.rows.map((m) => {
@@ -272,7 +276,7 @@ function detal() {
     ['matras', 'Matras', det.matras || [], () => jadval(det.matras, 'Matras')],
   ];
   const jami = B.reduce((a, [, , L]) => a + sum(L), 0);
-  return `<table style="background:transparent;max-width:520px">
+  return `${chopTugma()}<table style="background:transparent;max-width:520px">
     <tbody>${B.map(([k, nom, L, ich]) => `
       <tr${L.length ? ` class="k-row" onclick="event.stopPropagation();bolimOch('${k}')"` : ''}>
         <td>${L.length ? `<span class="muted">${bolimOchiq === k ? '▾' : '▸'}</span> ` : ''}${nom}</td>
@@ -297,6 +301,56 @@ function chop() {
       ikki(now.getMonth() + 1)}.${now.getFullYear()} ${ikki(now.getHours())}:${ikki(now.getMinutes())}${xodim}</div>`;
   window.print();
 }
+
+//  ★ BITTA KONVERNI CHOP ETISH (zavod qarori, 2026-12). Ochilgan
+//  konverning varag'i: sarlavha, to'rt bo'lim summasi va har bo'limning
+//  ICHI to'liq (ekranda yopiq bo'lsa ham) — qog'ozda bosib ochib bo'lmaydi.
+const chopTugma = () => `<div class="no-print" style="text-align:right;margin-bottom:6px">
+  <button onclick="event.stopPropagation();konverChop()">Chop etish</button></div>`;
+
+function konverChop() {
+  const r = rows.find((x) => x.conveyor_no === ochiq);
+  if (!r || !det || det.error) return;
+  const now = new Date();
+  const ikki = (n) => String(n).padStart(2, '0');
+  const xodim = App.me()?.name ? ` · ${esc(App.me().name)}` : '';
+  let ich;
+  if (pulsiz) ich = detalSarf().replace(chopTugma(), '');
+  else {
+    const sum = (L) => L.reduce((a, x) => a + Number(x.summa || 0), 0);
+    const ib = (det.ishbay || []).filter((x) => x.qty || x.rate);
+    const oy = (det.ish || []).filter((x) => x.tur === 'oylik');
+    const B = [
+      ['Xom ashyo', det.xom || [], () => jadval(det.xom, 'Xom ashyo')],
+      ['Furnitura', det.furn || [], () => jadval(det.furn, 'Furnitura')],
+      ['Ish haqi', [...ib, ...oy], () => ishJadval(ib, oy)],
+      ['Matras', det.matras || [], () => jadval(det.matras, 'Matras')],
+    ];
+    const jami = B.reduce((a, [, L]) => a + sum(L), 0);
+    ich = `<table style="max-width:420px;margin-bottom:12px"><tbody>
+      ${B.map(([nom, L]) => `<tr><td>${nom}</td><td class="num">${L.length ? usd(sum(L)) + ' $' : '—'}</td></tr>`).join('')}
+      <tr><td><b>Umumiy</b></td><td class="num"><b>${usd(jami)} $</b></td></tr>
+      <tr><td><b>Donaga</b> <span class="muted">(÷ ${r.soni})</span></td>
+        <td class="num"><b>${r.soni ? usd(jami / r.soni) : '—'} $</b></td></tr>
+    </tbody></table>
+    ${B.filter(([, L]) => L.length).map(([, , f]) => f()).join('')}`;
+  }
+  $('kPrint').innerHTML = `<div class="print-head">
+      <h1>${pulsiz ? 'Xom ashyo sarfi' : 'Tannarx'} · konver ${esc(r.conveyor_no)}</h1>
+      <div class="meta">${esc(r.product)}${r.product_type ? ' · ' + esc(r.product_type) : ''} ·
+        ${r.soni} ${esc(r.uom || 'dona')} · omborga kirgan: ${d8(r.kirgan) || "yo'lda"}${
+        r.prev_no ? ' · oldingi konver: ' + esc(r.prev_no) : ''}</div>
+      <div class="meta">Chop etildi ${ikki(now.getDate())}.${ikki(now.getMonth() + 1)}.${
+        now.getFullYear()} ${ikki(now.getHours())}:${ikki(now.getMinutes())}${xodim}</div>
+    </div>${ich}`;
+  document.body.classList.add('kchop');
+  window.print();
+}
+//  Ro'yxatni chop etishda konver varag'i qo'shilib ketmasin.
+window.addEventListener('afterprint', () => {
+  document.body.classList.remove('kchop');
+  $('kPrint').innerHTML = '';
+});
 
 function exportCsv() {
   if (pulsiz) {
