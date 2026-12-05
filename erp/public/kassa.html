@@ -193,7 +193,7 @@ function drawHead() {
   const savdo = App.can('sales.view', 'sales.manage');
   const btn = [];
   //  ★ KARTA (izoh: sql/cash.sql): pul faqat bank hisobidan keladi va
-  //  faqat unga qaytadi — kirim va chiqim tugmasi yo'q.
+  //  bankka yoki asosiy kassaga qaytadi — kirim va chiqim tugmasi yo'q.
   const krt = karta();
   if (!krt && (isAcc() || (isMe() && savdo))) btn.push(['in', isMe() ? 'Mijozdan pul olindi' : 'Kirim']);
   //  Qo'lida pul bo'lgan xodim sarfini o'zi yozadi — podotchyot shu
@@ -228,7 +228,7 @@ function drawHead() {
   //  baribir o'sha qo'ldan chiqadi va server rad etadi.
   if (W && boss && here.can_spend_cash !== false)
     btn.push(['spend', 'Harajat yozish']);
-  if (krt && boss) btn.push(['move', 'Bankka qaytarish']);
+  if (krt && boss) btn.push(['move', 'Qaytarish']);
   if (isAcc() && boss && !krt) {
     if ((refs.workers || []).length) btn.push(['take', 'Xodimdan qabul qilish']);
     //  Berish va qabul qilish yonma-yon turadi — bitta ishning ikki

@@ -15263,13 +15263,21 @@ test('bank kartalari: pul faqat bank hisobidan o\'tadi va unga qaytadi', async (
   for (const b of [
     { from_kind: 'account', from_id: k1.id, to_kind: 'expense', expense_item_id: item,
       pl_month: '2026-12-01' },
-    { from_kind: 'account', from_id: k1.id, to_kind: 'account', to_id: main },
     { from_kind: 'account', from_id: main, to_kind: 'account', to_id: k1.id },
     { from_kind: 'account', from_id: k1.id, to_kind: 'account', to_id: k2 },
   ]) {
     const x = await admin('POST', '/api/cash/ops', { ...b, currency: 'USD', amount: 1 });
     assert.equal(x.status, 400, JSON.stringify(b));
   }
+
+  //  Kartadan asosiy kassaga qaytarish — kassir/admin; buxgalterga kassa yopiq.
+  const kassaga = await admin('POST', '/api/cash/ops', { from_kind: 'account', from_id: k1.id,
+    to_kind: 'account', to_id: main, currency: 'UZS', amount: 100000, rate: 12500 });
+  assert.equal(kassaga.status, 200, kassaga.text);
+  assert.equal(await qoldiq('KARTA1'), k0 + 500000);
+  assert.equal((await bux('POST', '/api/cash/ops', { from_kind: 'account', from_id: k1.id,
+    to_kind: 'account', to_id: main, currency: 'UZS', amount: 1, rate: 12500 })).status, 400);
+  assert.equal((await admin('PATCH', '/api/cash/ops/' + kassaga.body.id)).status, 200);
 
   //  Buxgalter kartadagi yozuvni bekor qila oladi; nomini o'zgartiradi.
   assert.equal((await bux('PATCH', '/api/cash/ops/' + qayt.body.id)).status, 200);

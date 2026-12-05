@@ -67,21 +67,26 @@ const bankYozuvi = (o, d) => {
   return (fa === bid && (TASHQI.includes(o.to_kind) || d.kartalar.includes(ta)))
       || (ta === bid && (TASHQI.includes(o.from_kind) || d.kartalar.includes(fa)));
 };
-//  Karta HAMMA uchun bitta yo'lda: faqat o'z ota hisobi bilan
-//  (kirim — ota hisobdan, chiqim — ota hisobga). Kassir ham kartadan
-//  harajat yoki kassaga ko'chirish yoza olmaydi (zavod qarori).
+//  Karta HAMMA uchun bitta yo'lda: kirim — faqat ota hisobdan;
+//  qaytarish — ota hisobga YOKI asosiy kassaga (kartadan naqd yechib
+//  kassaga topshiriladi). Kartadan harajat yozilmaydi (zavod qarori).
 async function kartaXato(q, o) {
   const ids = [o.from_kind === 'account' ? Number(o.from_id) : null,
                o.to_kind === 'account' ? Number(o.to_id) : null].filter(Boolean);
   if (!ids.length) return null;
   const { rows } = await q.query(
     `SELECT id, parent_id FROM cash_accounts WHERE id = ANY($1::int[])`, [ids]);
+  const mainId = ((await q.query(
+    `SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).rows[0] || {}).id;
   for (const r of rows) {
     if (!r.parent_id) continue;
-    const boshqa = Number(r.id) === Number(o.from_id) && o.from_kind === 'account'
+    const chiqyapti = Number(r.id) === Number(o.from_id) && o.from_kind === 'account';
+    const boshqa = chiqyapti
       ? { k: o.to_kind, id: Number(o.to_id) } : { k: o.from_kind, id: Number(o.from_id) };
-    if (boshqa.k !== 'account' || boshqa.id !== r.parent_id)
-      return 'Kartaga pul faqat bank hisob raqamidan o\'tadi va faqat unga qaytadi';
+    const ota = boshqa.k === 'account' && boshqa.id === r.parent_id;
+    const kassa = chiqyapti && boshqa.k === 'account' && mainId && boshqa.id === mainId;
+    if (!ota && !kassa)
+      return 'Kartaga pul faqat bank hisob raqamidan o\'tadi; qaytishi — bankka yoki asosiy kassaga';
   }
   return null;
 }

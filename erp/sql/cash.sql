@@ -102,8 +102,8 @@ END $$;
 --  asosiy hisobdan CHIQADI — ERP'da ham shunday bo'lsin, aks holda
 --  asosiy hisob qoldig'i bank bilan solishmasdi.
 --
---  Karta — alohida kassa, `parent_id` si BANK. Uning bitta yo'li
---  bor: ota hisobdan kirim va ota hisobga qaytarish (server ham
+--  Karta — alohida kassa, `parent_id` si BANK. Kirim faqat ota
+--  hisobdan; qaytarish ota hisobga yoki asosiy kassaga (server ham
 --  tekshiradi, modules/cash.js `kartaXato`). Kassalar aro ko'chirish
 --  hisobotlarga tushmaydi (v_cash_month) — pul korxonadan chiqmagan.
 ALTER TABLE cash_accounts ADD COLUMN IF NOT EXISTS parent_id INT REFERENCES cash_accounts(id);
