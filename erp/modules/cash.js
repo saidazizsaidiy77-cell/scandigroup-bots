@@ -1450,6 +1450,51 @@ router.get('/pl', need(...READ), wrap(async (req, res) => {
   res.json({ from: from.slice(0, 7), to: to.slice(0, 7), rows, manba });
 }));
 
+// ═══════════════════════════════ HISOBOT KATAGI — QACHON VA KIMGA
+//
+//  ★ RAQAM BOSILSA HUJJATLARI (zavod qarori, 2026-12). Pul oqimi va
+//  foyda-zarardagi katak — yig'indi; oylik bo'yicha savol esa har doim
+//  «shu pul QACHON va KIMGA berildi». Javob shu katakning O'Z
+//  qatorlari: shart hisobotning view'i bilan AYNAN bir xil, ya'ni
+//  ro'yxatning jami katakdagi raqamga teng (test solishtiradi).
+//
+//    basis=flow  — to'lov oyi (`v_cash_month`): yo'nalish, tomon, modda
+//    basis=pl    — foyda-zarar oyi (`v_expenses`): modda
+//  `item_id=none` — moddasiz qatorlar (pul oqimida bo'ladi).
+router.get('/report-ops', need(...READ), wrap(async (req, res) => {
+  const q = req.query;
+  const pl = q.basis === 'pl';
+  const oy = oyQ(q.month, null);
+  const from = oy || oyQ(q.from, null), to = oy || oyQ(q.to, null);
+  if (!from || !to) return res.status(400).json({ error: 'Oraliq kerak' });
+  const item = q.item_id === 'none' ? 'none' : (Number(q.item_id) || null);
+  if (pl && (!item || item === 'none'))
+    return res.status(400).json({ error: 'Modda kerak' });
+  const dir = ['in', 'out'].includes(q.dir) ? q.dir : null;
+  const side = ['customer', 'supplier', 'expense'].includes(q.side) ? q.side : null;
+  const tashqi = `(o.from_kind IN ('account', 'worker'))`;
+  const { rows } = await db.query(
+    `SELECT o.id, o.doc_no, o.op_date, o.pl_month, o.currency, o.amount, o.rate,
+            o.amount_usd, o.note, o.from_name, o.to_name, o.staff_name,
+            o.expense_item, o.created_by_name
+       FROM v_cash_ops o
+      WHERE o.status = 'ok'
+        AND (CASE WHEN $1 THEN o.pl_month
+                  ELSE date_trunc('month', o.op_date)::date END) BETWEEN $2 AND $3
+        AND ($1 OR NOT (o.from_kind IN ('account', 'worker')
+                        AND o.to_kind IN ('account', 'worker')))
+        AND ($4::text IS NULL OR ($4 = 'none' AND o.expense_item_id IS NULL)
+             OR o.expense_item_id::text = $4)
+        AND ($5::text IS NULL OR ($5 = 'out') = ${tashqi})
+        AND ($6::text IS NULL OR $6 = CASE WHEN ${tashqi} THEN o.to_kind
+                                           ELSE o.from_kind END)
+      ORDER BY o.op_date, o.id
+      LIMIT 3000`,
+    [pl, from, to, item == null ? null : String(item), dir, side]);
+  const jami = rows.reduce((a, r) => a + Number(r.amount_usd || 0), 0);
+  res.json({ rows, jami: Number(jami.toFixed(2)), cheklangan: rows.length === 3000 });
+}));
+
 // ═══════════════════════════════════════════════ PUL OQIMI HISOBOTI
 //
 //  Kirim, chiqim va ularning farqi — oy bo'yicha. Yonida BUGUNGI
