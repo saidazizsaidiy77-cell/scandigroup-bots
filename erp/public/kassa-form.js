@@ -19,7 +19,13 @@ const SIDE_LABEL = { account: 'Kassa', worker: 'Xodim', payable: 'Xodim',
                      customer: 'Mijoz', supplier: "Ta'minotchi" };
 
 const SIDE_LIST = (kind) => ({
+  //  ★ KARTA (izoh: sql/cash.sql): kartadan — ota hisobga yoki asosiy
+  //  kassaga, kartaga — faqat ota hisobdan.
   account:  (refs.accounts  || []).filter(a => isMe() || a.code !== A)
+              .filter(a => { const j = (refs.accounts || []).find(x => x.code === A);
+                if (!j) return true;
+                return j.parent_id ? (a.id === j.parent_id || a.code === 'MAIN')
+                                   : (!a.parent_id || a.parent_id === j.id); })
               .map(a => [`account:${a.id}`, a.name]),
   //  Xodim faqat TOPSHIRISH oynasida, va yonida qo'lidagi pul turadi:
   //  kassir sanab olgan pulini shu raqam bilan solishtiradi.

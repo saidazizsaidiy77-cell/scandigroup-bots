@@ -169,7 +169,7 @@ function draw(d) {
   $('body').innerHTML = kutmoqda + setka(
       d.rows.map(a => card(a.href, a.name,
         a.last_on ? `oxirgi harakat ${d8(a.last_on)}` : 'harakat yo\'q',
-        a, a.kind === 'bank' ? 'hisob raqami' : 'ok')).join('')
+        a, a.parent_id ? 'bank kartasi' : a.kind === 'bank' ? 'hisob raqami' : 'ok')).join('')
     + (d.boss ? '' : card(d.me.href, 'Mening pulim',
         "kassirga topshirilmagani", d.me, "qo'ldagi pul")))
     + (d.boss ? `

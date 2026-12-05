@@ -96,6 +96,23 @@ BEGIN
   END IF;
 END $$;
 
+--  ★ BANK KARTALARI — BANK HISOB RAQAMINING ICHIDA (zavod qarori,
+--  2026-12). Asosiy hisob raqamidan ikkita kartaga pul podotchyot
+--  sifatida o'tkaziladi va keyin qaytadi. Bank ko'chirmasida pul
+--  asosiy hisobdan CHIQADI — ERP'da ham shunday bo'lsin, aks holda
+--  asosiy hisob qoldig'i bank bilan solishmasdi.
+--
+--  Karta — alohida kassa, `parent_id` si BANK. Kirim faqat ota
+--  hisobdan; qaytarish ota hisobga yoki asosiy kassaga (server ham
+--  tekshiradi, modules/cash.js `kartaXato`). Kassalar aro ko'chirish
+--  hisobotlarga tushmaydi (v_cash_month) — pul korxonadan chiqmagan.
+ALTER TABLE cash_accounts ADD COLUMN IF NOT EXISTS parent_id INT REFERENCES cash_accounts(id);
+INSERT INTO cash_accounts (code, name, kind, sort, main_ccy, parent_id)
+SELECT v.code, v.name, 'bank', v.sort, 'UZS', b.id
+  FROM (VALUES ('KARTA1', 'Karta 1', 3), ('KARTA2', 'Karta 2', 4)) AS v(code, name, sort)
+  JOIN cash_accounts b ON b.code = 'BANK'
+ON CONFLICT (code) DO NOTHING;
+
 -- ────────────────────────────────────────────────── HARAJAT MODDALARI
 --
 --  Guruh → kichik guruh. Ro'yxat zavoddan keladi; bo'sh bo'lsa harajat
