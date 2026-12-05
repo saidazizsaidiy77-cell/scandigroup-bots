@@ -47,9 +47,44 @@ const isBoss = (req) => can(req, 'cash.manage') || bankchi(req);
 const bankId = async (q = db) => ((await q.query(
   `SELECT id FROM cash_accounts WHERE code = 'BANK'`)).rows[0] || {}).id || null;
 const TASHQI = ['customer', 'supplier', 'expense'];
-const bankYozuvi = (o, bid) => !!bid && (
-  (o.from_kind === 'account' && Number(o.from_id) === bid && TASHQI.includes(o.to_kind))
-  || (o.to_kind === 'account' && Number(o.to_id) === bid && TASHQI.includes(o.from_kind)));
+//  ★ BANK KARTALARI (izoh: sql/cash.sql). Bankchi bank ichida ishlaydi:
+//  BANK ↔ tashqi tomon, yoki BANK ↔ uning kartasi.
+const bankDoira = async (q = db) => {
+  const { rows } = await q.query(
+    `SELECT a.id, a.parent_id FROM cash_accounts a
+       LEFT JOIN cash_accounts p ON p.id = a.parent_id
+      WHERE a.code = 'BANK' OR p.code = 'BANK'`);
+  const bank = rows.find((r) => !r.parent_id);
+  return { bid: bank ? bank.id : null,
+           kartalar: rows.filter((r) => r.parent_id).map((r) => r.id) };
+};
+const BANK_ICHI = `(code = 'BANK' OR parent_id = (SELECT id FROM cash_accounts WHERE code = 'BANK'))`;
+const bankYozuvi = (o, d) => {
+  const bid = d && d.bid;
+  if (!bid) return false;
+  const fa = o.from_kind === 'account' ? Number(o.from_id) : null;
+  const ta = o.to_kind === 'account' ? Number(o.to_id) : null;
+  return (fa === bid && (TASHQI.includes(o.to_kind) || d.kartalar.includes(ta)))
+      || (ta === bid && (TASHQI.includes(o.from_kind) || d.kartalar.includes(fa)));
+};
+//  Karta HAMMA uchun bitta yo'lda: faqat o'z ota hisobi bilan
+//  (kirim — ota hisobdan, chiqim — ota hisobga). Kassir ham kartadan
+//  harajat yoki kassaga ko'chirish yoza olmaydi (zavod qarori).
+async function kartaXato(q, o) {
+  const ids = [o.from_kind === 'account' ? Number(o.from_id) : null,
+               o.to_kind === 'account' ? Number(o.to_id) : null].filter(Boolean);
+  if (!ids.length) return null;
+  const { rows } = await q.query(
+    `SELECT id, parent_id FROM cash_accounts WHERE id = ANY($1::int[])`, [ids]);
+  for (const r of rows) {
+    if (!r.parent_id) continue;
+    const boshqa = Number(r.id) === Number(o.from_id) && o.from_kind === 'account'
+      ? { k: o.to_kind, id: Number(o.to_id) } : { k: o.from_kind, id: Number(o.from_id) };
+    if (boshqa.k !== 'account' || boshqa.id !== r.parent_id)
+      return 'Kartaga pul faqat bank hisob raqamidan o\'tadi va faqat unga qaytadi';
+  }
+  return null;
+}
 const BANK_XATO = 'Siz faqat bank hisob raqamidagi kirim va chiqimni yuritasiz';
 
 //  ★ MIJOZDAN OLINGAN PULNI MENEJER O'ZI TUZATADI — KASSIRGA
@@ -105,8 +140,8 @@ router.get('/refs', need(...ANY), wrap(async (req, res) => {
   const chans = channelsOf(req);
   const [accounts, groups, items, customers, suppliers, staff, workers, payable,
          meniki, kurs] = await Promise.all([
-    boss ? db.query(`SELECT id, code, name, kind FROM cash_accounts
-                      WHERE is_active AND (NOT $1 OR code = 'BANK')
+    boss ? db.query(`SELECT id, code, name, kind, parent_id FROM cash_accounts
+                      WHERE is_active AND (NOT $1 OR ${BANK_ICHI})
                       ORDER BY sort, name`, [faqatBank]) : { rows: [] },
     db.query(`SELECT code, name FROM expense_groups ORDER BY sort, name`),
     //  ★ OYLIK DOIRASI MODDADAN KELADI (izoh: sql/cash.sql). `scope_name`
@@ -240,8 +275,11 @@ router.get('/list', need(...ANY), wrap(async (req, res) => {
   const boss = isBoss(req);
   const faqatBank = bankchi(req);
   const rows = boss ? (await db.query(
-    `SELECT * FROM v_cash_balance WHERE is_active AND (NOT $1 OR code = 'BANK')
-      ORDER BY sort, name`, [faqatBank])).rows : [];
+    `SELECT b.*, a.parent_id FROM v_cash_balance b
+       JOIN cash_accounts a ON a.id = b.id
+      WHERE b.is_active AND (NOT $1 OR b.code = 'BANK'
+            OR a.parent_id = (SELECT id FROM cash_accounts WHERE code = 'BANK'))
+      ORDER BY b.sort, b.name`, [faqatBank])).rows : [];
   const me = (await db.query(
     `SELECT * FROM v_worker_cash WHERE id = $1`, [req.user.id])).rows[0]
     || { id: req.user.id, name: req.user.name, uzs: 0, usd: 0, total_usd: 0 };
@@ -284,8 +322,11 @@ router.get('/balance', need(...ANY), wrap(async (req, res) => {
   const boss = isBoss(req);
   const faqatBank = bankchi(req);
   const accounts = boss ? (await db.query(
-    `SELECT * FROM v_cash_balance WHERE is_active AND (NOT $1 OR code = 'BANK')
-      ORDER BY sort, name`, [faqatBank])).rows : [];
+    `SELECT b.*, a.parent_id FROM v_cash_balance b
+       JOIN cash_accounts a ON a.id = b.id
+      WHERE b.is_active AND (NOT $1 OR b.code = 'BANK'
+            OR a.parent_id = (SELECT id FROM cash_accounts WHERE code = 'BANK'))
+      ORDER BY b.sort, b.name`, [faqatBank])).rows : [];
   const workers = (await db.query(
     `SELECT * FROM v_worker_cash
       WHERE (total_usd <> 0 OR uzs <> 0 OR usd <> 0)
@@ -315,9 +356,10 @@ router.get('/ops', need(...ANY), wrap(async (req, res) => {
   }
   else if (kod) {
     if (!boss) return res.status(403).json({ error: 'Ruxsat yo\'q' });
-    if (bankchi(req) && kod !== 'BANK') return res.status(403).json({ error: BANK_XATO });
     const a = (await db.query(
-      `SELECT id FROM cash_accounts WHERE code = $1`, [kod])).rows[0];
+      `SELECT id FROM cash_accounts WHERE code = $1
+          AND (NOT $2 OR ${BANK_ICHI})`, [kod, bankchi(req)])).rows[0];
+    if (!a && bankchi(req)) return res.status(403).json({ error: BANK_XATO });
     if (!a) return res.status(404).json({ error: 'Kassa topilmadi' });
     sideKind = 'account'; sideId = a.id;
   } else if (!boss) { sideKind = 'worker'; sideId = req.user.id; }
@@ -633,8 +675,10 @@ router.post('/ops', need('cash.entry', 'cash.manage', 'cash.bank'), wrap(async (
     if (from_kind === 'worker' && to_kind === 'worker')
       throw new Error('Qo\'ldan qo\'lga pul o\'tmaydi — avval kassaga topshiriladi');
     if (bankchi(req) && !bankYozuvi({ from_kind, from_id, to_kind, to_id },
-                                    await bankId(client)))
+                                    await bankDoira(client)))
       throw new Error(BANK_XATO);
+    const kx = await kartaXato(client, { from_kind, from_id, to_kind, to_id });
+    if (kx) throw new Error(kx);
 
     const currency = b.currency === 'USD' ? 'USD' : 'UZS';
     const amount = Number(b.amount);
@@ -921,7 +965,7 @@ router.patch('/ops/:id', need(...ANY), wrap(async (req, res) => {
   if (bankchi(req)) {
     const o = (await db.query(`SELECT * FROM cash_ops WHERE id = $1`,
                               [req.params.id])).rows[0];
-    if (!o || !bankYozuvi(o, await bankId())) return res.status(403).json({ error: BANK_XATO });
+    if (!o || !bankYozuvi(o, await bankDoira())) return res.status(403).json({ error: BANK_XATO });
   }
   const { rows } = await db.query(
     `UPDATE cash_ops SET status = 'cancelled'
@@ -1045,7 +1089,7 @@ router.patch('/ops/:id/fix', need(...MANAGE, 'cash.bank'), wrap(async (req, res)
       `SELECT * FROM cash_ops WHERE id = $1 FOR UPDATE`,
       [req.params.id])).rows[0];
     if (!o) throw new Error('Operatsiya topilmadi');
-    if (bankchi(req) && !bankYozuvi(o, await bankId(client))) throw new Error(BANK_XATO);
+    if (bankchi(req) && !bankYozuvi(o, await bankDoira(client))) throw new Error(BANK_XATO);
     //  Bekor qilingani hisobdan chiqqan — uni tuzatish hech narsani
     //  o'zgartirmasdi; kutib turgani esa hali qabul qilinmagan va
     //  uning yo'li boshqa: rad etiladi, xodim qaytadan yozadi.
@@ -1230,6 +1274,22 @@ router.patch('/accounts/:id', need(...MANAGE), wrap(async (req, res) => {
   await audit(req, { module: 'cash', action: 'opening', entity: 'cash_account',
                      entity_id: Number(req.params.id),
                      payload: { code: rows[0].code, ...b } });
+  res.json({ ok: true });
+}));
+
+//  ★ KARTA NOMI. Kartalar «Karta 1», «Karta 2» bo'lib ochildi — haqiqiy
+//  nomini (kimniki, oxirgi raqamlari) kassir yoki buxgalter yozadi.
+//  Faqat KARTANING nomi: asosiy kassa va bank hisobi nomiga tegilmaydi.
+router.patch('/accounts/:id/name', need(...MANAGE, 'cash.bank'), wrap(async (req, res) => {
+  const name = String((req.body || {}).name || '').trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: 'Nom kiritilmagan' });
+  const { rows } = await db.query(
+    `UPDATE cash_accounts SET name = $2
+      WHERE id = $1 AND parent_id IS NOT NULL RETURNING code`,
+    [req.params.id, name]);
+  if (!rows[0]) return res.status(404).json({ error: 'Karta topilmadi' });
+  await audit(req, { module: 'cash', action: 'rename', entity: 'cash_account',
+                     entity_id: Number(req.params.id), payload: { code: rows[0].code, name } });
   res.json({ ok: true });
 }));
 

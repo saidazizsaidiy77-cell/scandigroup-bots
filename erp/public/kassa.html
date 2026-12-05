@@ -115,6 +115,21 @@ let refs = null, here = null, ops = [], tab = 'in', boss = false, side = null;
 //  ★ FAQAT BANK (buxgalter, `cash.bank`): kirim va chiqim, xolos —
 //  xodimga pul, ko'chirish va boshlang'ich qoldiq kassirniki.
 let bankOnly = false;
+//  Ochilgan kassa bank kartasimi (ota hisobi bor) va bankning kartalari.
+const joriy = () => ((refs && refs.accounts) || []).find(a => a.code === A) || null;
+const karta = () => { const j = joriy(); return j && j.parent_id ? j : null; };
+const kartalar = () => { const j = joriy();
+  return j ? ((refs && refs.accounts) || []).filter(a => a.parent_id === j.id) : []; };
+async function kartaNomi() {
+  const k = karta(); if (!k) return;
+  const nom = prompt('Karta nomi (masalan: Direktor kartasi · 1234)', k.name);
+  if (!nom || !nom.trim()) return;
+  try {
+    await App.api(`/api/cash/accounts/${k.id}/name`,
+      { method: 'PATCH', body: JSON.stringify({ name: nom.trim() }) });
+    location.reload();
+  } catch (e) { alert(e.message); }
+}
 //  Oraliq tanlanganda serverdan keladigan ОСВ: boshiga · kirim ·
 //  chiqim · oxiriga (izoh: modules/cash.js).
 let davr = null;
@@ -177,7 +192,10 @@ function drawHead() {
   //  ko'rsatish xato bo'lardi.
   const savdo = App.can('sales.view', 'sales.manage');
   const btn = [];
-  if (isAcc() || (isMe() && savdo)) btn.push(['in', isMe() ? 'Mijozdan pul olindi' : 'Kirim']);
+  //  ★ KARTA (izoh: sql/cash.sql): pul faqat bank hisobidan keladi va
+  //  faqat unga qaytadi — kirim va chiqim tugmasi yo'q.
+  const krt = karta();
+  if (!krt && (isAcc() || (isMe() && savdo))) btn.push(['in', isMe() ? 'Mijozdan pul olindi' : 'Kirim']);
   //  Qo'lida pul bo'lgan xodim sarfini o'zi yozadi — podotchyot shu
   //  bilan yopiladi (izoh: sql/cash.sql).
   //  Belgisi bor YOKI qo'lida pul turgan odam sarfini yozadi: belgi
@@ -210,7 +228,8 @@ function drawHead() {
   //  baribir o'sha qo'ldan chiqadi va server rad etadi.
   if (W && boss && here.can_spend_cash !== false)
     btn.push(['spend', 'Harajat yozish']);
-  if (isAcc() && boss) {
+  if (krt && boss) btn.push(['move', 'Bankka qaytarish']);
+  if (isAcc() && boss && !krt) {
     if ((refs.workers || []).length) btn.push(['take', 'Xodimdan qabul qilish']);
     //  Berish va qabul qilish yonma-yon turadi — bitta ishning ikki
     //  tomoni. Chiqimning ichida ham qolaveradi, lekin kassir buni
@@ -219,6 +238,7 @@ function drawHead() {
     if (!bankOnly) btn.push(['give', 'Xodimga podotchyot']);
     btn.push(['out', 'Chiqim']);
     if (!bankOnly) btn.push(['move', "Ko'chirish / valyuta"]);
+    else if (kartalar().length) btn.push(['move', "Kartaga o'tkazish"]);
   }
   //  Boshlang'ich qoldiq kassada ham, xodimning qo'lida ham bor: tizim
   //  ishga tushgan kuni pul ikkala joyda turgan edi. Yozadigan odam
@@ -236,6 +256,7 @@ function drawHead() {
     `<button ${i === 0 ? 'class="primary"' : ''} onclick="openForm('${k}')">${t}</button>`).join('')
     + (!isMe() && boss && !bankOnly ? `<button class="ic" title="Boshlang'ich qoldiq"
          onclick="openOpening()">✎ Boshlang'ich qoldiq</button>` : '')
+    + (krt && boss ? `<button class="ic" onclick="kartaNomi()">✎ Nomi</button>` : '')
     + (ozim ? `<span class="muted" style="font-size:13px"
         >Qo'lingizda korxona puli yo'q — podotchyot berilsa bu yerda
          «Harajat yozish» tugmasi chiqadi.</span>` : '')

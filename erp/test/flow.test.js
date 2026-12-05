@@ -15058,11 +15058,11 @@ test('buxgalter faqat bank hisob raqamida: kirim, chiqim, tuzatish, bekor', asyn
 
   //  Ro'yxatda va spravochnikda faqat bank.
   const l = (await bux('GET', '/api/cash/list')).body;
-  assert.deepEqual(l.rows.map((r) => r.code), ['BANK']);
+  assert.deepEqual(l.rows.map((r) => r.code), ['BANK', 'KARTA1', 'KARTA2']);
   assert.equal(l.workers.length, 0, 'xodimlar puli ko\'rinmaydi');
   assert.equal(l.bank_only, true);
   const r = (await bux('GET', '/api/cash/refs')).body;
-  assert.deepEqual(r.accounts.map((a) => a.code), ['BANK']);
+  assert.deepEqual(r.accounts.map((a) => a.code), ['BANK', 'KARTA1', 'KARTA2']);
   assert.equal(r.payable.length, 0);
 
   //  Lenta: bank ochiladi, asosiy kassa va xodim yopiq.
@@ -15224,6 +15224,62 @@ test('hisobot katagi: qachon va kimga — ro\'yxat jami katakka teng', async () 
   }
   //  Huquqsiz — yopiq.
   assert.equal((await korpus('GET', '/api/cash/report-ops?' + q + '&dir=in')).status, 403);
+});
+
+test('bank kartalari: pul faqat bank hisobidan o\'tadi va unga qaytadi', async () => {
+  //  ★ Zavod qarori (2026-12): asosiy bank hisobidan ikkita kartaga
+  //  podotchyot. Asosiy hisob qoldig'i bank ko'chirmasi bilan solishsin.
+  const bux = await xodim('Sinov karta buxgalter', 'buxgalter');
+  const bank = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'BANK'`)).id;
+  const main = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).id;
+  const k1 = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'KARTA1'`));
+  const k2 = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'KARTA2'`)).id;
+  const item = (await H.id(
+    `SELECT id FROM expense_items WHERE active AND NOT needs_worker
+        AND NOT needs_supplier ORDER BY id LIMIT 1`)).id;
+  const qoldiq = async (code) => Number((await admin('GET', '/api/cash/list')).body
+    .rows.find((r) => r.code === code).uzs);
+  const bank0 = await qoldiq('BANK');
+  const k0 = await qoldiq('KARTA1');
+  const oy0 = (await admin('GET', '/api/cash/report-ops?basis=flow&month=2026-12')).body.jami;
+
+  //  Buxgalter bankdan kartaga o'tkazadi va qaytaradi.
+  const ber = await bux('POST', '/api/cash/ops', { from_kind: 'account', from_id: bank,
+    to_kind: 'account', to_id: k1.id, currency: 'UZS', amount: 1000000, rate: 12500,
+    op_date: '2026-12-03' });
+  assert.equal(ber.status, 200, ber.text);
+  const qayt = await bux('POST', '/api/cash/ops', { from_kind: 'account', from_id: k1.id,
+    to_kind: 'account', to_id: bank, currency: 'UZS', amount: 400000, rate: 12500,
+    op_date: '2026-12-04' });
+  assert.equal(qayt.status, 200, qayt.text);
+  assert.equal(await qoldiq('BANK'), bank0 - 600000, 'asosiy hisobdan chiqdi');
+  assert.equal(await qoldiq('KARTA1'), k0 + 600000, 'kartada qarz qoldig\'i');
+  assert.equal((await bux('GET', '/api/cash/ops?a=KARTA1')).status, 200);
+  //  Ichki ko'chirish — pul oqimiga tushmaydi.
+  const oy1 = (await admin('GET', '/api/cash/report-ops?basis=flow&month=2026-12')).body.jami;
+  assert.equal(Number(oy1), Number(oy0));
+
+  //  Kartaning boshqa yo'li yo'q — admin uchun ham.
+  for (const b of [
+    { from_kind: 'account', from_id: k1.id, to_kind: 'expense', expense_item_id: item,
+      pl_month: '2026-12-01' },
+    { from_kind: 'account', from_id: k1.id, to_kind: 'account', to_id: main },
+    { from_kind: 'account', from_id: main, to_kind: 'account', to_id: k1.id },
+    { from_kind: 'account', from_id: k1.id, to_kind: 'account', to_id: k2 },
+  ]) {
+    const x = await admin('POST', '/api/cash/ops', { ...b, currency: 'USD', amount: 1 });
+    assert.equal(x.status, 400, JSON.stringify(b));
+  }
+
+  //  Buxgalter kartadagi yozuvni bekor qila oladi; nomini o'zgartiradi.
+  assert.equal((await bux('PATCH', '/api/cash/ops/' + qayt.body.id)).status, 200);
+  assert.equal((await bux('PATCH', '/api/cash/ops/' + ber.body.id)).status, 200);
+  assert.equal(await qoldiq('BANK'), bank0);
+  const nom = await bux('PATCH', `/api/cash/accounts/${k1.id}/name`, { name: 'Direktor kartasi' });
+  assert.equal(nom.status, 200, nom.text);
+  assert.equal((await bux('PATCH', `/api/cash/accounts/${bank}/name`, { name: 'x' })).status, 404,
+    'bank hisobi nomiga tegilmaydi');
+  await H.id(`UPDATE cash_accounts SET name = 'Karta 1' WHERE id = $1 RETURNING id`, [k1.id]);
 });
 
 test('yakun', async () => {
