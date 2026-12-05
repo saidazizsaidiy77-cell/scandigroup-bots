@@ -123,6 +123,9 @@ INSERT INTO permissions (code, module, name) VALUES
   --  Excel va foyda-zarardagi «shundan normativ» qatori.
   ('cost.std',          'reports',    'Normativ tannarxni ko''rish va qo''yish'),
   -- Boshqaruv
+  --  ★ OYLIK HISOBOTI (zavod qarori, 2026-12) — direktor va administrator:
+  --  har xodim oyma-oy hisoblandi · to'landi, qaysi modda va kassadan.
+  ('payroll.report',    'payroll',    'Oylik hisoboti: hisoblandi, to''landi, modda'),
   ('admin.users',       'admin',      'Xodim va rollarni boshqarish'),
   ('admin.audit',       'admin',      'Audit jurnalini ko''rish')
 ON CONFLICT (code) DO NOTHING;
@@ -222,6 +225,7 @@ UNION ALL SELECT 'direktor', 'production.approve'
 UNION ALL SELECT 'direktor', 'sales.discount'
 UNION ALL SELECT 'direktor', 'cost.std'
 UNION ALL SELECT 'direktor', 'admin.audit'
+UNION ALL SELECT 'direktor', 'payroll.report'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO role_permissions (role_code, permission_code) VALUES

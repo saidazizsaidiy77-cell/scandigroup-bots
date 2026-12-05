@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oylik hisoboti · ZELTA</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230c0d0f%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23c9a227%27/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f3f2ef">
+<link rel="stylesheet" href="/style.css">
+<style>
+tr.k-row{cursor:pointer}
+tr.k-row:hover td{background:var(--surface-2)}
+tr.oy-bosh td{background:var(--surface-2);font-weight:600}
+tr.k-det>td{background:var(--surface-2)}
+.ikki{display:block;white-space:nowrap}
+.qarz{color:var(--bad);font-weight:600}
+.ortiq{color:var(--ok);font-weight:600}
+</style>
+<script src="/app.js"></script>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand"><span class="dot"></span><h1>Oylik hisoboti</h1></div>
+  <div class="row"><span class="row" id="erpUser"></span></div>
+</div>
+
+<div id="printHead" class="print-only print-head"></div>
+
+<!--  ★ OYLIK HISOBOTI (zavod qarori, 2026-12; `GET /api/payroll/report`).
+      Har xodim × oy: hisoblandi · to'landi · qoldiq va to'lovlarning
+      o'zi. Oy — foyda-zarar oyi (qaysi oy UCHUN berilgani), to'lov
+      kuni emas: dekabrda berilgan noyabr oyligi noyabrda turadi. -->
+<div class="card">
+  <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+    <div><label>Oydan</label><input id="fFrom" type="month" onchange="load()"></div>
+    <div><label>Oygacha</label><input id="fTo" type="month" onchange="load()"></div>
+    <button onclick="davr(0)">Shu yil</button>
+    <button onclick="davr(-1)">O'tgan oy</button>
+    <div><label>Bo'lim</label><select id="fTsex" onchange="draw()"><option value="">Hammasi</option></select></div>
+    <div><label>Qidiruv</label><input id="fQ" placeholder="F.I.O. yoki lavozim" oninput="draw()"></div>
+    <label class="row" style="gap:6px;margin:0 0 8px"><input type="checkbox" id="fQol"
+      style="width:auto" onchange="draw()"> Faqat qoldig'i borlar</label>
+    <button onclick="chop()">Chop etish</button>
+    <button onclick="exportCsv()">Excelga yuklash</button>
+  </div>
+</div>
+
+<div class="grid g3" style="margin-top:16px">
+  <div class="card"><h2>Hisoblandi</h2><div class="kpi" id="kH">—</div>
+    <p class="muted" style="margin-top:6px;font-size:12px" id="kHi"></p></div>
+  <div class="card"><h2>To'landi</h2><div class="kpi" id="kT">—</div>
+    <p class="muted" style="margin-top:6px;font-size:12px" id="kTi"></p></div>
+  <div class="card"><h2>Xodim tanlanmagan oylik</h2><div class="kpi" id="kX">—</div>
+    <p class="muted" style="margin-top:6px;font-size:12px" id="kXi"></p></div>
+</div>
+
+<div class="card" style="margin-top:16px" id="solCard"></div>
+
+<div class="card" style="margin-top:16px">
+  <div id="body"><p class="muted">Yuklanmoqda…</p></div>
+  <p class="muted" style="font-size:12px;margin-top:10px">
+    <b>Oy</b> — qaysi oy UCHUN (foyda-zarar oyi), to'lov kuni emas.
+    <b>Hisoblandi</b> — «Ish haqi» sahifasida yozilgan oylik va ishbay.
+    <b>To'landi</b> — kassadan yoki xodimning qo'lidagi puldan shu xodimga
+    berilgan («Qayerdan» ustunida kim bergani). <b>Qoldiq</b> — hisoblandi
+    − to'landi: qizil — korxona xodimga qarzdor, yashil — ortiq berilgan.
+    <span class="no-print">Qator bosilsa to'lovlari chiqadi.</span></p>
+</div>
+
+<div class="card" style="margin-top:16px" id="xCard"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
+  c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const usd = v => (Number(v) || 0).toLocaleString('ru-RU',
+  { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const som = v => Math.round(Number(v) || 0).toLocaleString('ru-RU');
+const OY = ['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentyabr','Oktyabr','Noyabr','Dekabr'];
+const oyNom = (m) => OY[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4);
+const d8 = v => { const s = String(v || '').slice(0, 10); return s ? `${s.slice(8,10)}.${s.slice(5,7)}.${s.slice(2,4)}` : ''; };
+
+let d = { rows: [], xodimsiz: [], jami: {}, solishtir: {} }, ochiq = null;
+
+//  Ikki valyuta — ikki satr; nol yozilmaydi.
+const pul = (uzs, usdV, cls) => {
+  const a = [];
+  if (Math.abs(Number(uzs)) >= 0.5) a.push(`<span class="ikki${cls ? ' ' + cls(uzs) : ''}">${som(uzs)} <span class="muted">so'm</span></span>`);
+  if (Math.abs(Number(usdV)) >= 0.005) a.push(`<span class="ikki${cls ? ' ' + cls(usdV) : ''}">${usd(usdV)} <span class="muted">$</span></span>`);
+  return a.join('') || '<span class="muted">—</span>';
+};
+const qolCls = (v) => Number(v) > 0 ? 'qarz' : Number(v) < 0 ? 'ortiq' : '';
+const tsex = (r) => [r.shop, r.dept].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' · ');
+
+function davr(n) {
+  const t = new Date();
+  if (n === 0) {
+    $('fFrom').value = t.getFullYear() + '-01';
+    $('fTo').value = t.toISOString().slice(0, 7);
+  } else {
+    const o = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+    const m = `${o.getFullYear()}-${String(o.getMonth() + 1).padStart(2, '0')}`;
+    $('fFrom').value = m; $('fTo').value = m;
+  }
+  load();
+}
+
+function korinadi() {
+  const ts = $('fTsex').value, q = $('fQ').value.trim().toLowerCase();
+  return d.rows.filter(r => (!ts || (r.shop || r.dept || '') === ts)
+    && (!q || `${r.name} ${r.position || ''}`.toLowerCase().includes(q))
+    && (!$('fQol').checked || Math.abs(r.q_uzs) >= 0.5 || Math.abs(r.q_usd) >= 0.005));
+}
+
+function tolovJadval(L) {
+  if (!L.length) return '<span class="muted">Bu oy uchun to\'lov yo\'q.</span>';
+  return `<table style="background:transparent"><thead><tr><th>Sana</th><th>Hujjat</th>
+      <th>Modda</th><th>Qayerdan</th><th class="num">Summa</th><th class="num">$</th>
+      <th>Izoh</th><th>Kim yozdi</th></tr></thead>
+    <tbody>${L.map(t => `<tr><td>${d8(t.op_date)}</td><td>${esc(t.doc_no || '')}</td>
+      <td>${esc(t.modda || '')}</td><td>${esc(t.qayerdan || '')}</td>
+      <td class="num">${t.currency === 'UZS' ? som(t.amount) + ' <span class="muted">so\'m</span>'
+        : usd(t.amount) + ' <span class="muted">$</span>'}</td>
+      <td class="num">${usd(t.amount_usd)}</td>
+      <td class="muted">${esc(t.note || '')}</td><td class="muted">${esc(t.yozdi || '')}</td></tr>`).join('')}
+    </tbody></table>`;
+}
+
+function draw() {
+  const v = korinadi();
+  const J = d.jami, S = d.solishtir;
+  const yig = (k) => v.reduce((a, r) => a + Number(r[k] || 0), 0);
+  $('kH').innerHTML = pul(yig('h_uzs'), yig('h_usd'));
+  $('kHi').textContent = yig('ishbay') ? `shundan ishbay ${usd(yig('ishbay'))} $` : 'oylik va ishbay';
+  $('kT').innerHTML = pul(yig('t_uzs'), yig('t_usd'));
+  $('kTi').textContent = `dollarda ${usd(yig('t_jami'))} $ · ${v.reduce((a, r) => a + r.tolovlar.length, 0)} ta to'lov`;
+  $('kX').innerHTML = d.xodimsiz.length
+    ? `<span class="late">${usd(J.xodimsiz)}<small> $</small></span>` : '0';
+  $('kXi').textContent = d.xodimsiz.length
+    ? `${d.xodimsiz.length} ta to'lov — kimga berilgani yozilmagan` : 'hammasi xodimga biriktirilgan';
+
+  //  Solishtiruv — foyda-zarardagi «Xodimlar maoshi» bilan.
+  const farq = Number((S.fz_maosh - S.biriktirilgan - S.biriktirilmagan).toFixed(2));
+  $('solCard').innerHTML = `<div style="font-size:14px">
+    Foyda-zararda <b>Xodimlar maoshi</b>: <b>${usd(S.fz_maosh)} $</b> =
+    xodimga biriktirilgan <b>${usd(S.biriktirilgan)} $</b> +
+    biriktirilmagan <b class="${S.biriktirilmagan ? 'late' : ''}">${usd(S.biriktirilmagan)} $</b>
+    ${Math.abs(farq) >= 0.01 ? `<span class="late"> · farq ${usd(farq)} $</span>` : ' <span class="muted">· mos</span>'}</div>
+    <p class="muted" style="font-size:12px;margin-top:4px">Bo'lim va qidiruv bu qatorga ta'sir qilmaydi —
+      u butun zavod bo'yicha.</p>`;
+
+  if (!v.length) { $('body').innerHTML = '<p class="muted">Bu oraliqda hisoblangan ham, to\'langan ham oylik yo\'q.</p>'; }
+  else {
+    const oylar = [...new Set(v.map(r => r.oy))];
+    $('body').innerHTML = `<div class="tbox"><table>
+      <thead><tr><th>F.I.O.</th><th>Bo'lim</th><th class="num">Hisoblandi</th>
+        <th class="num">To'landi</th><th class="num">Qoldiq</th><th>Modda</th></tr></thead>
+      <tbody>${oylar.map(m => {
+        const L = v.filter(r => r.oy === m);
+        const s = (k) => L.reduce((a, r) => a + Number(r[k] || 0), 0);
+        return `<tr class="oy-bosh"><td colspan="2">${oyNom(m)} <span class="muted">· ${L.length} xodim</span></td>
+            <td class="num">${pul(s('h_uzs'), s('h_usd'))}</td>
+            <td class="num">${pul(s('t_uzs'), s('t_usd'))}</td>
+            <td class="num">${pul(s('q_uzs'), s('q_usd'), qolCls)}</td><td></td></tr>
+          ${L.map(r => {
+            const k = r.worker_id + '|' + r.oy;
+            return `<tr class="k-row" onclick="och('${k}')">
+              <td><b>${esc(r.name || '—')}</b>${r.position ? `<div class="muted" style="font-size:12px">${esc(r.position)}</div>` : ''}
+                ${r.active === false ? '<span class="tag warn">ishdan ketgan</span>' : ''}</td>
+              <td class="muted">${esc(tsex(r))}</td>
+              <td class="num">${pul(r.h_uzs, r.h_usd)}${r.ishbay ? `<div class="muted" style="font-size:11px">ishbay ${usd(r.ishbay)} $</div>` : ''}
+                ${r.h_kim ? `<div class="muted" style="font-size:11px">yozdi: ${esc(r.h_kim)}</div>` : ''}</td>
+              <td class="num">${pul(r.t_uzs, r.t_usd)}${r.tolovlar.length ? `<div class="muted" style="font-size:11px">${r.tolovlar.length} ta to'lov</div>` : ''}</td>
+              <td class="num">${pul(r.q_uzs, r.q_usd, qolCls)}</td>
+              <td class="muted" style="font-size:12px">${esc(r.moddalar.join(', '))}</td></tr>
+              ${ochiq === k ? `<tr class="k-det"><td colspan="6">${tolovJadval(r.tolovlar)}</td></tr>` : ''}`;
+          }).join('')}`;
+      }).join('')}</tbody></table></div>`;
+  }
+
+  $('xCard').innerHTML = `<h2 style="margin-bottom:8px">Xodim tanlanmagan oylik to'lovlari</h2>
+    ${d.xodimsiz.length ? `<p class="muted" style="font-size:12.5px;margin:0 0 10px">«Xodimlar maoshi»
+      guruhiga yozilgan, lekin kimga berilgani tanlanmagan. Foyda-zararda turadi, hech kimning
+      hisobida yo'q — kassada hujjatni ochib xodimini yozing.</p>
+      <div class="tbox"><table><thead><tr><th>Oy</th><th>Sana</th><th>Hujjat</th><th>Modda</th>
+        <th>Qayerdan</th><th class="num">Summa</th><th class="num">$</th><th>Izoh</th><th>Kim yozdi</th></tr></thead>
+      <tbody>${d.xodimsiz.map(t => `<tr><td>${oyNom(t.oy)}</td><td>${d8(t.op_date)}</td>
+        <td>${esc(t.doc_no || '')}</td><td>${esc(t.modda || '')}</td><td>${esc(t.qayerdan || '')}</td>
+        <td class="num">${t.currency === 'UZS' ? som(t.amount) + ' <span class="muted">so\'m</span>'
+          : usd(t.amount) + ' <span class="muted">$</span>'}</td>
+        <td class="num">${usd(t.amount_usd)}</td><td class="muted">${esc(t.note || '')}</td>
+        <td class="muted">${esc(t.yozdi || '')}</td></tr>`).join('')}
+        <tr><td colspan="6"><b>Jami</b></td><td class="num"><b>${usd(J.xodimsiz)}</b></td><td colspan="2"></td></tr>
+      </tbody></table></div>`
+    : '<p class="muted">Yo\'q — hamma oylik to\'lovi xodimga biriktirilgan.</p>'}`;
+}
+
+function och(k) { ochiq = ochiq === k ? null : k; draw(); }
+
+function chop() {
+  const now = new Date();
+  const ikki = (n) => String(n).padStart(2, '0');
+  const xodim = App.me()?.name ? ` · ${esc(App.me().name)}` : '';
+  const ts = $('fTsex').value, q = $('fQ').value.trim();
+  $('printHead').innerHTML = `
+    <h1>Oylik hisoboti · ${oyNom(d.from)}${d.from !== d.to ? ' — ' + oyNom(d.to) : ''}</h1>
+    <div class="meta">${ts ? 'Bo\'lim: ' + esc(ts) + ' · ' : ''}${q ? 'qidiruv: ' + esc(q) + ' · ' : ''}${
+      $('fQol').checked ? 'faqat qoldig\'i borlar · ' : ''}Hisoblandi: ${$('kH').innerText.replace(/\n/g, ' + ')}
+      · To'landi: ${$('kT').innerText.replace(/\n/g, ' + ')} · Xodimsiz: ${usd(d.jami.xodimsiz)} $</div>
+    <div class="meta">Chop etildi ${ikki(now.getDate())}.${ikki(now.getMonth() + 1)}.${now.getFullYear()} ${
+      ikki(now.getHours())}:${ikki(now.getMinutes())}${xodim}</div>`;
+  window.print();
+}
+
+function exportCsv() {
+  const q = [['Oy', 'F.I.O.', 'Lavozim', 'Bo\'lim', 'Hisoblandi so\'m', 'Hisoblandi $', 'Ishbay $',
+              'Kim hisobladi', 'To\'landi so\'m', 'To\'landi $', 'To\'landi (dollarda)',
+              'Qoldiq so\'m', 'Qoldiq $', 'Modda']];
+  for (const r of korinadi()) q.push([r.oy, r.name || '', r.position || '', tsex(r),
+    r.h_uzs, r.h_usd, r.ishbay, r.h_kim || '', r.t_uzs, r.t_usd, r.t_jami.toFixed(2),
+    r.q_uzs, r.q_usd, r.moddalar.join(', ')]);
+  q.push([]);
+  q.push(['To\'lovlar']);
+  q.push(['Oy', 'F.I.O.', 'Sana', 'Hujjat', 'Modda', 'Qayerdan', 'Valyuta', 'Summa', '$', 'Izoh', 'Kim yozdi']);
+  for (const r of korinadi()) for (const t of r.tolovlar)
+    q.push([r.oy, r.name || '', String(t.op_date).slice(0, 10), t.doc_no || '', t.modda || '',
+      t.qayerdan || '', t.currency, t.amount, t.amount_usd, t.note || '', t.yozdi || '']);
+  for (const t of d.xodimsiz)
+    q.push([t.oy, '(xodim tanlanmagan)', String(t.op_date).slice(0, 10), t.doc_no || '',
+      t.modda || '', t.qayerdan || '', t.currency, t.amount, t.amount_usd, t.note || '', t.yozdi || '']);
+  const csv = '﻿' + q.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `oylik-${d.from}_${d.to}.csv`;
+  a.click();
+}
+
+async function load() {
+  const p = new URLSearchParams();
+  if ($('fFrom').value) p.set('from', $('fFrom').value);
+  if ($('fTo').value) p.set('to', $('fTo').value);
+  d = await App.api('/api/payroll/report?' + p);
+  $('fFrom').value = d.from; $('fTo').value = d.to;
+  const tanl = $('fTsex').value;
+  const ts = [...new Set(d.rows.map(r => r.shop || r.dept).filter(Boolean))].sort();
+  $('fTsex').innerHTML = '<option value="">Hammasi</option>'
+    + ts.map(t => `<option${t === tanl ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  ochiq = null;
+  draw();
+}
+
+App.start(load, 'payroll.report');
+</script>
+</body>
+</html>

@@ -553,6 +553,12 @@ const App = (() => {
       text: "Har xodim oyma-oy: boshiga + hisoblandi − to'landi = oxiriga",
       //  Tsex boshlig'i — faqat o'z tsexining odamlari (payroll.shop).
       perm: ['payroll.view', 'payroll.manage', 'payroll.shop'] },
+    //  ★ OYLIK HISOBOTI (izoh: modules/payroll.js, `/report`) —
+    //  direktor va administrator: kimga, qachon, qaysi moddadan.
+    { href: '/oylik-hisobot.html', mod: 'payroll', nav: 'Oylik hisoboti',
+      title: 'Oylik hisoboti', lead: 'Kimga · qachon · qaysi moddadan',
+      text: "Har xodim oyma-oy: hisoblandi, to'landi, qoldiq · to'lovlar sanasi, moddasi va kim bergani · xodimi tanlanmagan oylik",
+      perm: ['payroll.report'] },
     { href: '/xodimlar.html', mod: 'payroll', nav: 'Xodimlar',
       title: 'Xodimlar', lead: 'Rollar va kirish',
       text: "Xodim qo'shish, PIN berish, rol va tsex biriktirish",
