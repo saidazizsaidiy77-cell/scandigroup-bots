@@ -51,7 +51,9 @@ tr.k-det>td{background:var(--surface-2)}
     <p class="muted" style="margin-top:6px;font-size:12px" id="kHi"></p></div>
   <div class="card"><h2>To'landi</h2><div class="kpi" id="kT">—</div>
     <p class="muted" style="margin-top:6px;font-size:12px" id="kTi"></p></div>
-  <div class="card"><h2>Xodim tanlanmagan oylik</h2><div class="kpi" id="kX">—</div>
+  <div class="card" id="kXCard" style="cursor:pointer" title="Ro'yxatga tushish"
+       onclick="document.getElementById('xCard').scrollIntoView({ behavior: 'smooth', block: 'start' })">
+    <h2>Xodim tanlanmagan oylik</h2><div class="kpi" id="kX">—</div>
     <p class="muted" style="margin-top:6px;font-size:12px" id="kXi"></p></div>
 </div>
 
@@ -186,7 +188,9 @@ function draw() {
       <div class="tbox"><table><thead><tr><th>Oy</th><th>Sana</th><th>Hujjat</th><th>Modda</th>
         <th>Qayerdan</th><th class="num">Summa</th><th class="num">$</th><th>Izoh</th><th>Kim yozdi</th></tr></thead>
       <tbody>${d.xodimsiz.map(t => `<tr><td>${oyNom(t.oy)}</td><td>${d8(t.op_date)}</td>
-        <td>${esc(t.doc_no || '')}</td><td>${esc(t.modda || '')}</td><td>${esc(t.qayerdan || '')}</td>
+        <td>${t.joy ? `<a href="/kassa.html?${new URLSearchParams({ a: t.joy, tab: 'out', q: t.doc_no })}"
+          target="_blank" style="white-space:nowrap" title="Kassada ochish — ✎ bilan xodimini yozing">${esc(t.doc_no || '')} ↗</a>`
+          : esc(t.doc_no || '')}</td><td>${esc(t.modda || '')}</td><td>${esc(t.qayerdan || '')}</td>
         <td class="num">${t.currency === 'UZS' ? som(t.amount) + ' <span class="muted">so\'m</span>'
           : usd(t.amount) + ' <span class="muted">$</span>'}</td>
         <td class="num">${usd(t.amount_usd)}</td><td class="muted">${esc(t.note || '')}</td>
