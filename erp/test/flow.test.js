@@ -15163,7 +15163,9 @@ test('oylik hisoboti: hisoblandi, to\'landi, xodimsiz va foyda-zarar bilan solis
   assert.equal(r.h_uzs, 5000000);
   assert.equal(r.t_uzs, 3000000);
   assert.equal(r.q_uzs, 2000000);
+  assert.equal(r.q_usd, 0, 'so\'m hisobi so\'m to\'lov bilan yopiladi');
   assert.equal(r.tolovlar.length, 1);
+
   assert.equal(r.tolovlar[0].qayerdan, 'Asosiy kassa');
   assert.ok(b.xodimsiz.some((x) => x.doc_no === 'P26-OYX1'), 'xodimsiz ro\'yxatda');
   //  Solishtiruv: foyda-zarar = biriktirilgan + biriktirilmagan.
@@ -15173,6 +15175,23 @@ test('oylik hisoboti: hisoblandi, to\'landi, xodimsiz va foyda-zarar bilan solis
     .filter((x) => x.kind === 'expense' && x.group_code === 'MAOSH')
     .reduce((a, x) => a + Number(x.amount_usd), 0);
   assert.equal(S.fz_maosh, Number(pl.toFixed(2)));
+
+  //  ★ Dollarda hisoblangan, bankdan so'mda to'langan: qoldiq dollarda,
+  //  to'lov kursida (3 750 000 / 12 500 = 300 $).
+  const w2 = (await H.id(`INSERT INTO workers (name, position) VALUES ('Sinov dollar xodimi', 'Usta')
+                           RETURNING id`)).id;
+  await H.id(`INSERT INTO payroll_accruals (worker_id, month, currency, amount)
+              VALUES ($1, '2026-11-01', 'USD', 500) RETURNING id`, [w2]);
+  const t2 = await admin('POST', '/api/cash/ops', {
+    from_kind: 'account', from_id: main, to_kind: 'expense', expense_item_id: item,
+    pl_month: '2026-11-01', staff_id: w2, currency: 'UZS', amount: 3750000, rate: 12500,
+    op_date: '2026-11-25' });
+  assert.equal(t2.status, 200, t2.text);
+  const r2 = (await admin('GET', '/api/payroll/report?from=2026-11&to=2026-11')).body
+    .rows.find((x) => x.worker_id === w2);
+  assert.equal(r2.t_jami, 300);
+  assert.equal(r2.q_usd, 200);
+  assert.equal(r2.q_uzs, 0);
 
   //  Huquq: faqat direktor va administrator.
   const dir = await xodim('Sinov oylik direktor', 'direktor');
