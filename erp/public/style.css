@@ -495,6 +495,16 @@ tr.click:hover td{background:var(--surface-2)}
   /* Sarlavha har sahifada takrorlansin — ikkinchi varaqdagi ustun
      nimaligini topish uchun birinchisiga qaytib qaralmasin. */
   thead{display:table-header-group}
+  /* ★ QOTIB TURADIGAN SARLAVHA QOG'OZDA ODDIY BO'LADI (zavod qarori,
+     2026-12). Ekrandagi `position:sticky` bosishda sarlavhani
+     jadvalning O'RTASIGA (ikkinchi-uchinchi qator ustiga) tushirib
+     qo'yardi — ish haqi varag'ida «Hisoblandi · To'landi» qatorlar
+     orasida chiqdi. Varaqda sarlavha joyida turadi va har sahifada
+     takrorlanadi (yuqoridagi qoida). */
+  .tbox thead th,.stock thead th,.staff thead th,.orders thead th,
+  .sheet th,.sheet .fix,.stock tfoot td{position:static!important}
+  /* Summa ikki qatorga bo'linmasin («1 796,14 / $»). */
+  td.num,th.num{white-space:nowrap}
   tr{break-inside:avoid}
   th,td{padding:3px 6px!important;border-bottom:1px solid #ccc;color:#000}
   th{font-size:8px;color:#000}
