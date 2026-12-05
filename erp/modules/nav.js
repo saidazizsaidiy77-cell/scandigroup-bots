@@ -365,6 +365,7 @@ NAVBATLAR.push(async (req) => {
 //  odamning qo'lida. Shart `modules/tasks.js` dagi `?mine=open` bilan
 //  AYNAN bir xil.
 NAVBATLAR.push(async (req) => {
+  if (req.user.no_tasks) return [];
   const n = await son(
     `SELECT COUNT(*)::int AS n FROM tasks
       WHERE EXISTS (SELECT 1 FROM task_assignees ta

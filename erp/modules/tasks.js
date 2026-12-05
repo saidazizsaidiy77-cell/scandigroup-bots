@@ -43,6 +43,9 @@ const admin = (req) => req.user.permissions.includes('admin.users');
 const kirgan = (req, res, next) => req.user ? next()
   : res.status(401).json({ error: 'Kirish talab qilinadi' });
 router.use(kirgan);
+//  Vazifalarsiz rol (izoh: sql/tasks.sql) — menyuda ham, API da ham.
+router.use((req, res, next) => req.user.no_tasks
+  ? res.status(403).json({ error: 'Vazifalar sizga ochilmagan' }) : next());
 
 const xato = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const sana = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);

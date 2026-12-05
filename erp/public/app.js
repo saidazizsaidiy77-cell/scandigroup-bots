@@ -795,8 +795,11 @@ const App = (() => {
   // Xodimga ochiq sahifalar
   // `hidden` — sahifa boshqa sahifa orqali ochiladi, menyuda ham, bosh
   // sahifadagi kartochkalar orasida ham turmaydi.
+  //  Vazifalarsiz rol (izoh: sql/tasks.sql): doska ham, bo'lim ham yo'q.
+  const vazifasiz = (p) => me?.no_tasks === true
+    && (Array.isArray(p.mod) ? p.mod : [p.mod || p.code]).includes('tasks');
   const pages = () => PAGES.filter((p) =>
-    !p.hidden && (!p.perm.length || can(...p.perm)));
+    !p.hidden && !vazifasiz(p) && (!p.perm.length || can(...p.perm)));
 
   // Har sahifada bir xil navigatsiya: yuqorida asosiy bo'limlar, ostida
   // shu bo'limning sahifalari. Ilgari sahifalar bir-biriga bog'lanmagan edi
@@ -832,6 +835,7 @@ const App = (() => {
     //  faqat SAHIFASI YO'Q bo'limga kerak (`assets` — «rejada»):
     //  u yerda tekshiradigan sahifa yo'q.
     const mods = MODULES
+      .filter((m) => !vazifasiz(m))
       .filter((m) => open.some((p) => inMod(p, m.code))
                   || !m.perm.length || can(...m.perm))
       .map((m) => {
@@ -1009,7 +1013,7 @@ const App = (() => {
   return { api, download, upload, blob, can, start, logout, me: () => me, pages, inMod, hrefFor,
            kalitlar, kalitYoz,
            modules: () => MODULES
-             .filter((m) => !m.perm.length || can(...m.perm))
+             .filter((m) => !vazifasiz(m) && (!m.perm.length || can(...m.perm)))
              .map((m) => ({ ...m,
                ready: pages().some((p) => inMod(p, m.code) && p.href) })) };
 })();

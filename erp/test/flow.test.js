@@ -15118,6 +15118,22 @@ test('buxgalter faqat bank hisob raqamida: kirim, chiqim, tuzatish, bekor', asyn
     assert.equal((await bux('GET', u)).status, 403, u);
   assert.equal((await bux('PATCH', '/api/cash/accounts/' + bank,
     { opening_usd: 1 })).status, 403);
+
+  //  ★ Menyuda faqat bank: savdo, ombor, ish haqi huquqi yo'q va
+  //  vazifalar doskasi yopiq (izoh: sql/tasks.sql).
+  const me = (await bux('GET', '/api/auth/me')).body;
+  assert.deepEqual(me.permissions.filter((p) => !p.startsWith('cash.')), []);
+  assert.equal(me.no_tasks, true);
+  assert.equal((await bux('GET', '/api/tasks')).status, 403);
+  assert.equal((await bux('GET', '/api/sales/debts')).status, 403);
+  //  Ikkinchi roli bor odamga doska ochiq qoladi.
+  await H.id(`INSERT INTO worker_roles (worker_id, role_code)
+              SELECT id, 'kassir' FROM workers WHERE name = 'Sinov bank buxgalter'
+              RETURNING worker_id`);
+  assert.equal((await bux('GET', '/api/tasks')).status, 200);
+  await H.id(`DELETE FROM worker_roles WHERE role_code = 'kassir'
+                AND worker_id = (SELECT id FROM workers WHERE name = 'Sinov bank buxgalter')
+              RETURNING worker_id`);
 });
 
 test('yakun', async () => {
