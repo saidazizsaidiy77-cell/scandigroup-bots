@@ -111,7 +111,10 @@ const isMe = () => A === 'me';
 //  chunki ikkinchi tomoni baribir kassa.
 const W = /^w\d+$/.test(A) ? Number(A.slice(1)) : null;
 const isAcc = () => !isMe() && !W;
-let refs = null, here = null, ops = [], tab = 'in', boss = false, side = null;
+let refs = null, here = null, ops = [],
+    tab = ['in', 'out', 'all'].includes(new URLSearchParams(location.search).get('tab'))
+      ? new URLSearchParams(location.search).get('tab') : 'in',
+    boss = false, side = null;
 //  ★ FAQAT BANK (buxgalter, `cash.bank`): kirim va chiqim, xolos —
 //  xodimga pul, ko'chirish va boshlang'ich qoldiq kassirniki.
 let bankOnly = false;
@@ -133,7 +136,10 @@ async function kartaNomi() {
 //  Oraliq tanlanganda serverdan keladigan ОСВ: boshiga · kirim ·
 //  chiqim · oxiriga (izoh: modules/cash.js).
 let davr = null;
-const f = { from: '', to: '', q: '' };
+//  ★ HAVOLADAN OCHILISH (`?q=P26-0123&tab=out`): Oylik hisobotidagi
+//  hujjat raqami kassaning o'sha qatorini qidiruv bilan ochadi.
+const URLQ = new URLSearchParams(location.search);
+const f = { from: '', to: '', q: URLQ.get('q') || '' };
 
 //  ★ MINUS QOLDIQ — XATO BELGISI, javob emas (zavod qarori, 2026-10;
 //  kalit `minus_cash`). Javonda manfiy pul turmaydi: raqam minusga
@@ -279,6 +285,12 @@ async function loadOps() {
   const d = await App.api('/api/cash/ops?' + q);
   ops = d.rows; side = d.side; davr = d.davr;
   drawOps();
+  //  Havoladan kelganda — topilgan hujjat ekranga chiqsin (bir marta).
+  if (URLQ.get('q') && !loadOps.tushdi) {
+    loadOps.tushdi = true;
+    const t = document.querySelector('#body table');
+    if (t) t.scrollIntoView({ block: 'center' });
+  }
 }
 function setF(k, v) { f[k] = v; loadOps(); }
 function clearF() { Object.keys(f).forEach(k => f[k] = ''); loadOps(); }

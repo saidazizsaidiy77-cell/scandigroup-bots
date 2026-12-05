@@ -424,9 +424,13 @@ router.get('/report', need('payroll.report'), wrap(async (req, res) => {
     db.query(`
       SELECT to_char(${OYI}, 'YYYY-MM') AS oy, o.id, o.doc_no, o.op_date,
              o.currency, o.amount, o.amount_usd, o.note, o.expense_item AS modda,
-             o.from_name AS qayerdan, o.to_name AS kimga, o.created_by_name AS yozdi
+             o.from_name AS qayerdan, o.to_name AS kimga, o.created_by_name AS yozdi,
+             --  Hujjatga havola: kassa sahifasi qaysi joyda ochilishi.
+             CASE WHEN o.from_kind = 'account' THEN ca.code
+                  WHEN o.from_kind = 'worker'  THEN 'w' || o.from_id END AS joy
         FROM v_cash_ops o
         JOIN expense_items ei ON ei.id = o.expense_item_id
+        LEFT JOIN cash_accounts ca ON o.from_kind = 'account' AND ca.id = o.from_id
        WHERE o.status = 'ok' AND o.staff_id IS NULL AND ei.group_code = 'MAOSH'
          AND ${OYI} BETWEEN $1 AND $2
        ORDER BY o.op_date, o.id`, [lo, hi]),
