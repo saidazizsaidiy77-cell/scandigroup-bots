@@ -413,11 +413,14 @@ router.get('/report', need('payroll.report'), wrap(async (req, res) => {
        GROUP BY 1, 2`, [lo, hi]),
     db.query(`
       SELECT o.staff_id AS worker_id, to_char(${OYI}, 'YYYY-MM') AS oy,
-             o.id, o.doc_no, o.op_date, o.currency, o.amount, o.amount_usd, o.note,
+             o.id, o.doc_no, o.op_date, o.currency, o.amount, o.amount_usd, o.rate, o.note,
              o.expense_item AS modda, ei.group_code AS guruh,
-             o.from_name AS qayerdan, o.created_by_name AS yozdi
+             o.from_name AS qayerdan, o.created_by_name AS yozdi,
+             CASE WHEN o.from_kind = 'account' THEN ca.code
+                  WHEN o.from_kind = 'worker'  THEN 'w' || o.from_id END AS joy
         FROM v_cash_ops o
         LEFT JOIN expense_items ei ON ei.id = o.expense_item_id
+        LEFT JOIN cash_accounts ca ON o.from_kind = 'account' AND ca.id = o.from_id
        WHERE o.status = 'ok' AND o.staff_id IS NOT NULL
          AND ${OYI} BETWEEN $1 AND $2
        ORDER BY o.op_date, o.id`, [lo, hi]),
@@ -477,8 +480,21 @@ router.get('/report', need('payroll.report'), wrap(async (req, res) => {
     || String(a.name).localeCompare(String(b.name)));
   for (const r of rows) {
     r.moddalar = [...new Set(r.tolovlar.map((t) => t.modda).filter(Boolean))];
-    r.q_uzs = Number((r.h_uzs - r.t_uzs).toFixed(2));
-    r.q_usd = Number((r.h_usd - r.t_usd).toFixed(2));
+    //  ★ QOLDIQ DOLLARDA (zavod qarori, 2026-12): oylik dollarda
+    //  hisoblanadi, bank esa so'mda to'laydi. So'mdagi to'lov avval
+    //  so'mdagi hisoblanganni (bo'lsa) yopadi, qolgani TO'LOV KURSIDA
+    //  (`amount_usd`) dollar hisobidan ayriladi.
+    let somQoldi = r.h_uzs, usdTolandi = 0;
+    for (const t of r.tolovlar) {
+      const a = Number(t.amount), au = Number(t.amount_usd || 0);
+      if (t.currency === 'UZS' && somQoldi > 0) {
+        const ol = Math.min(a, somQoldi);
+        somQoldi -= ol;
+        usdTolandi += a > 0 ? au * (a - ol) / a : 0;
+      } else usdTolandi += t.currency === 'USD' ? a : au;
+    }
+    r.q_uzs = Number(somQoldi.toFixed(2));
+    r.q_usd = Number((r.h_usd - usdTolandi).toFixed(2));
   }
   const yig = (a, k) => Number(a.reduce((s, r) => s + Number(r[k] || 0), 0).toFixed(2));
   //  Solishtiruv faqat `pl_month` li to'lovlarda emas, hammasida —

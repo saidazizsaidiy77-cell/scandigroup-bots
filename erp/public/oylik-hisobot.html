@@ -115,18 +115,24 @@ function korinadi() {
     && (!$('fQol').checked || Math.abs(r.q_uzs) >= 0.5 || Math.abs(r.q_usd) >= 0.005));
 }
 
-function tolovJadval(L) {
-  if (!L.length) return '<span class="muted">Bu oy uchun to\'lov yo\'q.</span>';
-  return `<table style="background:transparent"><thead><tr><th>Sana</th><th>Hujjat</th>
-      <th>Modda</th><th>Qayerdan</th><th class="num">Summa</th><th class="num">$</th>
-      <th>Izoh</th><th>Kim yozdi</th></tr></thead>
-    <tbody>${L.map(t => `<tr><td>${d8(t.op_date)}</td><td>${esc(t.doc_no || '')}</td>
-      <td>${esc(t.modda || '')}</td><td>${esc(t.qayerdan || '')}</td>
-      <td class="num">${t.currency === 'UZS' ? som(t.amount) + ' <span class="muted">so\'m</span>'
-        : usd(t.amount) + ' <span class="muted">$</span>'}</td>
-      <td class="num">${usd(t.amount_usd)}</td>
-      <td class="muted">${esc(t.note || '')}</td><td class="muted">${esc(t.yozdi || '')}</td></tr>`).join('')}
-    </tbody></table>`;
+//  ★ TO'LOVLAR ASOSIY JADVAL USTUNLARIDA (zavod qarori, 2026-12):
+//  summa «To'landi» ustunining tagida, hisoblangan «Hisoblandi»
+//  tagida — ko'z bitta ustun bo'ylab pastga yuguradi.
+function tolovQatorlar(L) {
+  if (!L.length) return `<tr class="k-det"><td colspan="6" class="muted">Bu oy uchun to'lov yo'q.</td></tr>`;
+  const kichik = (t) => `<div class="muted" style="font-size:11px">${t}</div>`;
+  return L.map(t => `<tr class="k-det">
+    <td style="padding-left:22px">${d8(t.op_date)} · ${t.joy
+      ? `<a href="/kassa.html?${new URLSearchParams({ a: t.joy, tab: 'out', q: t.doc_no })}"
+           target="_blank" style="white-space:nowrap">${esc(t.doc_no || '')} ↗</a>`
+      : esc(t.doc_no || '')}</td>
+    <td class="muted">${esc(t.qayerdan || '')}</td>
+    <td></td>
+    <td class="num">${usd(t.amount_usd)} <span class="muted">$</span>${t.currency === 'UZS'
+      ? kichik(`${som(t.amount)} so'm${t.rate ? ' · kurs ' + som(t.rate) : ''}`) : ''}</td>
+    <td></td>
+    <td class="muted" style="font-size:12px">${esc(t.modda || '')}${t.note ? ' · ' + esc(t.note) : ''}${
+      t.yozdi ? kichik('yozdi: ' + esc(t.yozdi)) : ''}</td></tr>`).join('');
 }
 
 function draw() {
@@ -135,8 +141,10 @@ function draw() {
   const yig = (k) => v.reduce((a, r) => a + Number(r[k] || 0), 0);
   $('kH').innerHTML = pul(yig('h_uzs'), yig('h_usd'));
   $('kHi').textContent = yig('ishbay') ? `shundan ishbay ${usd(yig('ishbay'))} $` : 'oylik va ishbay';
-  $('kT').innerHTML = pul(yig('t_uzs'), yig('t_usd'));
-  $('kTi').textContent = `dollarda ${usd(yig('t_jami'))} $ · ${v.reduce((a, r) => a + r.tolovlar.length, 0)} ta to'lov`;
+  //  ★ TO'LANDI DOLLARDA — har to'lov o'z kursida (`amount_usd`).
+  $('kT').innerHTML = pul(0, yig('t_jami'));
+  $('kTi').textContent = (yig('t_uzs') ? `shundan ${som(yig('t_uzs'))} so'm to'lov kursida · ` : '')
+    + `${v.reduce((a, r) => a + r.tolovlar.length, 0)} ta to'lov`;
   $('kX').innerHTML = d.xodimsiz.length
     ? `<span class="late">${usd(J.xodimsiz)}<small> $</small></span>` : '0';
   $('kXi').textContent = d.xodimsiz.length
@@ -163,7 +171,7 @@ function draw() {
         const s = (k) => L.reduce((a, r) => a + Number(r[k] || 0), 0);
         return `<tr class="oy-bosh"><td colspan="2">${oyNom(m)} <span class="muted">· ${L.length} xodim</span></td>
             <td class="num">${pul(s('h_uzs'), s('h_usd'))}</td>
-            <td class="num">${pul(s('t_uzs'), s('t_usd'))}</td>
+            <td class="num">${pul(0, s('t_jami'))}</td>
             <td class="num">${pul(s('q_uzs'), s('q_usd'), qolCls)}</td><td></td></tr>
           ${L.map(r => {
             const k = r.worker_id + '|' + r.oy;
@@ -173,10 +181,10 @@ function draw() {
               <td class="muted">${esc(tsex(r))}</td>
               <td class="num">${pul(r.h_uzs, r.h_usd)}${r.ishbay ? `<div class="muted" style="font-size:11px">ishbay ${usd(r.ishbay)} $</div>` : ''}
                 ${r.h_kim ? `<div class="muted" style="font-size:11px">yozdi: ${esc(r.h_kim)}</div>` : ''}</td>
-              <td class="num">${pul(r.t_uzs, r.t_usd)}${r.tolovlar.length ? `<div class="muted" style="font-size:11px">${r.tolovlar.length} ta to'lov</div>` : ''}</td>
+              <td class="num">${pul(0, r.t_jami)}${r.t_uzs ? `<div class="muted" style="font-size:11px">${som(r.t_uzs)} so'm</div>` : ''}${r.tolovlar.length ? `<div class="muted" style="font-size:11px">${r.tolovlar.length} ta to'lov</div>` : ''}</td>
               <td class="num">${pul(r.q_uzs, r.q_usd, qolCls)}</td>
               <td class="muted" style="font-size:12px">${esc(r.moddalar.join(', '))}</td></tr>
-              ${ochiq === k ? `<tr class="k-det"><td colspan="6">${tolovJadval(r.tolovlar)}</td></tr>` : ''}`;
+              ${ochiq === k ? tolovQatorlar(r.tolovlar) : ''}`;
           }).join('')}`;
       }).join('')}</tbody></table></div>`;
   }
