@@ -13,6 +13,11 @@
 //  `cash.manage` — KASSIR va BUXGALTER. Hammasi: qabul qilish, chiqim,
 //                  kassalar aro ko'chirish, bekor qilish.
 //  `cash.view`   — faqat o'qish (rahbariyat).
+//  `cash.bank`   — BUXGALTER (zavod qarori, 2026-12): faqat BANK HISOB
+//                  RAQAMI. Bankka kirim, bankdan chiqim, bank
+//                  yozuvini tuzatish va bekor qilish. Asosiy kassa,
+//                  xodimlar qo'lidagi pul, kassalar aro ko'chirish va
+//                  moliyaviy hisobotlar unga YOPIQ.
 //
 //  Tekshiruv SERVERDA: tugmani yashirish himoya emas.
 // ============================================================================
@@ -29,10 +34,23 @@ const router = express.Router();
 const READ  = ['cash.view', 'cash.manage'];
 const MANAGE = ['cash.manage'];
 //  Menejer ham kiradi: uning ekrani ichkarida toraytiriladi.
-const ANY = ['cash.view', 'cash.entry', 'cash.manage'];
+const ANY = ['cash.view', 'cash.entry', 'cash.manage', 'cash.bank'];
 
 const can = (req, ...p) => p.some((x) => (req.user?.permissions || []).includes(x));
-const isBoss = (req) => can(req, 'cash.manage');
+//  ★ FAQAT BANK (`cash.bank`, kassirlik huquqi bo'lmasa). Bank ichida
+//  u kassir kabi ishlaydi (`isBoss`), lekin har qadamda tomon
+//  tekshiriladi: yozuvning bir tomoni BANK, ikkinchisi — mijoz,
+//  ta'minotchi yoki harajat. Kassa va xodim tomoni bo'lmaydi: u pul
+//  kassirning hisobiga tegardi. Chegara SERVERDA.
+const bankchi = (req) => can(req, 'cash.bank') && !can(req, 'cash.manage');
+const isBoss = (req) => can(req, 'cash.manage') || bankchi(req);
+const bankId = async (q = db) => ((await q.query(
+  `SELECT id FROM cash_accounts WHERE code = 'BANK'`)).rows[0] || {}).id || null;
+const TASHQI = ['customer', 'supplier', 'expense'];
+const bankYozuvi = (o, bid) => !!bid && (
+  (o.from_kind === 'account' && Number(o.from_id) === bid && TASHQI.includes(o.to_kind))
+  || (o.to_kind === 'account' && Number(o.to_id) === bid && TASHQI.includes(o.from_kind)));
+const BANK_XATO = 'Siz faqat bank hisob raqamidagi kirim va chiqimni yuritasiz';
 
 //  ★ MIJOZDAN OLINGAN PULNI MENEJER O'ZI TUZATADI — KASSIRGA
 //  TOPSHIRGUNCHA (zavod qarori, 2026-11). Yozuv `mijoz → o'zi`, uni
@@ -83,11 +101,13 @@ async function nextDocNo(client) {
 //  olmaydi va ro'yxatni yuklash ham ortiqcha.
 router.get('/refs', need(...ANY), wrap(async (req, res) => {
   const boss = isBoss(req);
+  const faqatBank = bankchi(req);
   const chans = channelsOf(req);
   const [accounts, groups, items, customers, suppliers, staff, workers, payable,
          meniki, kurs] = await Promise.all([
     boss ? db.query(`SELECT id, code, name, kind FROM cash_accounts
-                      WHERE is_active ORDER BY sort, name`) : { rows: [] },
+                      WHERE is_active AND (NOT $1 OR code = 'BANK')
+                      ORDER BY sort, name`, [faqatBank]) : { rows: [] },
     db.query(`SELECT code, name FROM expense_groups ORDER BY sort, name`),
     //  ★ OYLIK DOIRASI MODDADAN KELADI (izoh: sql/cash.sql). `scope_name`
     //  — ekranda nima deb yozilishi: tsexning nomi yoki guruhning o'zi.
@@ -144,7 +164,7 @@ router.get('/refs', need(...ANY), wrap(async (req, res) => {
     //  qolgan xodimlar bu ro'yxatda turishi kerak emas, ular pul
     //  topshirmaydi. Qoldig'i ham birga keladi — kassir sanab olayotgan
     //  pulini ekrandagi raqam bilan solishtiradi.
-    boss ? db.query(`SELECT c.id, c.name, c.uzs, c.usd, c.total_usd
+    boss && !faqatBank ? db.query(`SELECT c.id, c.name, c.uzs, c.usd, c.total_usd
                        FROM v_worker_cash c
                        JOIN workers w ON w.id = c.id
                       WHERE w.active AND (c.uzs <> 0 OR c.usd <> 0)
@@ -153,7 +173,7 @@ router.get('/refs', need(...ANY), wrap(async (req, res) => {
     //  Qo'liga pul BERILADIGAN xodimlar — belgisi bor bo'lganlari
     //  (izoh: sql/cash.sql). Yuqoridagi ro'yxat bilan ikki xil savol:
     //  u «kimdan pul olsam bo'ladi», bu «kimga berish mumkin».
-    boss ? db.query(`SELECT id, name FROM workers
+    boss && !faqatBank ? db.query(`SELECT id, name FROM workers
                       WHERE active AND can_hold_cash ORDER BY name`)
          : { rows: [] },
     //  ★ OXIRGI KURS. Zavod qoidasi o'zgarmaydi — kursni har
@@ -203,7 +223,7 @@ router.get('/refs', need(...ANY), wrap(async (req, res) => {
           //  ★ TSEX DOIRASI MODDA RO'YXATIDA HAM (izoh: POST /ops).
           shop_ids: scopeOf(req) || [] },
     rate: kurs.rows[0] ? Number(kurs.rows[0].rate) : null,
-    me: { id: req.user.id, name: req.user.name }, boss,
+    me: { id: req.user.id, name: req.user.name }, boss, bank_only: faqatBank,
   });
 }));
 
@@ -218,8 +238,10 @@ router.get('/refs', need(...ANY), wrap(async (req, res) => {
 //  o'shanga o'tkazadi (bitta ombor qolganda ham shunday bo'ladi).
 router.get('/list', need(...ANY), wrap(async (req, res) => {
   const boss = isBoss(req);
+  const faqatBank = bankchi(req);
   const rows = boss ? (await db.query(
-    `SELECT * FROM v_cash_balance WHERE is_active ORDER BY sort, name`)).rows : [];
+    `SELECT * FROM v_cash_balance WHERE is_active AND (NOT $1 OR code = 'BANK')
+      ORDER BY sort, name`, [faqatBank])).rows : [];
   const me = (await db.query(
     `SELECT * FROM v_worker_cash WHERE id = $1`, [req.user.id])).rows[0]
     || { id: req.user.id, name: req.user.name, uzs: 0, usd: 0, total_usd: 0 };
@@ -237,7 +259,7 @@ router.get('/list', need(...ANY), wrap(async (req, res) => {
   //  hujjatni (mijozi adashgan to'lov) tuzatadigan joyga yo'l qolmasdi.
   //  Endi kassada HARAKATI bo'lgan har faol xodim ham chiqadi.
   const hammasi = req.query.all === '1';
-  const workers = boss ? (await db.query(
+  const workers = boss && !faqatBank ? (await db.query(
     `SELECT c.*, (w.can_spend_cash AND NOT w.cash_all_customers) AS can_spend_cash
        FROM v_worker_cash c
        JOIN workers w ON w.id = c.id
@@ -247,7 +269,7 @@ router.get('/list', need(...ANY), wrap(async (req, res) => {
                     OR (o.to_kind = 'worker' AND o.to_id = w.id))))
       ORDER BY c.total_usd DESC, c.name`, [hammasi])).rows : [];
   res.json({
-    boss,
+    boss, bank_only: faqatBank,
     workers: workers.map((w) => ({ ...w, href: `/kassa.html?a=w${w.id}` })),
     rows: rows.map((a) => ({ ...a, href: `/kassa.html?a=${encodeURIComponent(a.code)}` })),
     me: { ...me, href: '/kassa.html?a=me' },
@@ -260,13 +282,15 @@ router.get('/list', need(...ANY), wrap(async (req, res) => {
 //  kassada qancha pul turgani uning ishi emas.
 router.get('/balance', need(...ANY), wrap(async (req, res) => {
   const boss = isBoss(req);
+  const faqatBank = bankchi(req);
   const accounts = boss ? (await db.query(
-    `SELECT * FROM v_cash_balance WHERE is_active ORDER BY sort, name`)).rows : [];
+    `SELECT * FROM v_cash_balance WHERE is_active AND (NOT $1 OR code = 'BANK')
+      ORDER BY sort, name`, [faqatBank])).rows : [];
   const workers = (await db.query(
     `SELECT * FROM v_worker_cash
       WHERE (total_usd <> 0 OR uzs <> 0 OR usd <> 0)
         AND ($1::boolean OR id = $2)
-      ORDER BY total_usd DESC, name`, [boss, req.user.id])).rows;
+      ORDER BY total_usd DESC, name`, [boss && !faqatBank, req.user.id])).rows;
   res.json({ accounts, workers, boss });
 }));
 
@@ -286,16 +310,18 @@ router.get('/ops', need(...ANY), wrap(async (req, res) => {
   //  Boshqa xodimning qo'lidagi pul — kassirniki: u qancha pul
   //  kutayotganini bilishi kerak. Menejerga esa faqat o'ziniki.
   else if (xodim) {
-    if (!boss) return res.status(403).json({ error: 'Ruxsat yo\'q' });
+    if (!boss || bankchi(req)) return res.status(403).json({ error: 'Ruxsat yo\'q' });
     sideKind = 'worker'; sideId = xodim;
   }
   else if (kod) {
     if (!boss) return res.status(403).json({ error: 'Ruxsat yo\'q' });
+    if (bankchi(req) && kod !== 'BANK') return res.status(403).json({ error: BANK_XATO });
     const a = (await db.query(
       `SELECT id FROM cash_accounts WHERE code = $1`, [kod])).rows[0];
     if (!a) return res.status(404).json({ error: 'Kassa topilmadi' });
     sideKind = 'account'; sideId = a.id;
   } else if (!boss) { sideKind = 'worker'; sideId = req.user.id; }
+  else if (bankchi(req)) { sideKind = 'account'; sideId = await bankId(); }
 
   const dir = ['in', 'out'].includes(req.query.dir) ? req.query.dir : null;
   const { rows } = await db.query(
@@ -543,7 +569,7 @@ router.get('/staff-paid', need(...ANY), wrap(async (req, res) => {
              balance: jam(bal.rows), ops: paid.rows });
 }));
 
-router.post('/ops', need('cash.entry', 'cash.manage'), wrap(async (req, res) => {
+router.post('/ops', need('cash.entry', 'cash.manage', 'cash.bank'), wrap(async (req, res) => {
   const b = req.body || {};
   const boss = isBoss(req);
   //  ★ KASSIRSIZ XODIMNING IKKITA YO'LI BOR, boshqa hech nima:
@@ -606,6 +632,9 @@ router.post('/ops', need('cash.entry', 'cash.manage'), wrap(async (req, res) => 
     //  ko'rsatilmaydi, lekin tugmani yashirish himoya emas.
     if (from_kind === 'worker' && to_kind === 'worker')
       throw new Error('Qo\'ldan qo\'lga pul o\'tmaydi — avval kassaga topshiriladi');
+    if (bankchi(req) && !bankYozuvi({ from_kind, from_id, to_kind, to_id },
+                                    await bankId(client)))
+      throw new Error(BANK_XATO);
 
     const currency = b.currency === 'USD' ? 'USD' : 'UZS';
     const amount = Number(b.amount);
@@ -889,6 +918,11 @@ router.patch('/ops/:id', need(...ANY), wrap(async (req, res) => {
         || !(o.status === 'pending' || o.ochiq))
       return res.status(403).json({ error: 'Ruxsat yo\'q' });
   }
+  if (bankchi(req)) {
+    const o = (await db.query(`SELECT * FROM cash_ops WHERE id = $1`,
+                              [req.params.id])).rows[0];
+    if (!o || !bankYozuvi(o, await bankId())) return res.status(403).json({ error: BANK_XATO });
+  }
   const { rows } = await db.query(
     `UPDATE cash_ops SET status = 'cancelled'
       WHERE id = $1 AND status IN ('ok', 'pending') RETURNING doc_no`,
@@ -1002,7 +1036,7 @@ router.patch('/ops/:id/own', need(...ANY), wrap(async (req, res) => {
 //  Audit jurnalida yozuv `fix` deb turadi, `update` emas — «kim
 //  yozilgan hujjatga tegdi» degan savol alohida javob talab qiladi
 //  (chiqib ketgan buyurtmani tuzatish bilan bir xil idiom).
-router.patch('/ops/:id/fix', need(...MANAGE), wrap(async (req, res) => {
+router.patch('/ops/:id/fix', need(...MANAGE, 'cash.bank'), wrap(async (req, res) => {
   const b = req.body || {};
   const client = await db.connect();
   try {
@@ -1011,6 +1045,7 @@ router.patch('/ops/:id/fix', need(...MANAGE), wrap(async (req, res) => {
       `SELECT * FROM cash_ops WHERE id = $1 FOR UPDATE`,
       [req.params.id])).rows[0];
     if (!o) throw new Error('Operatsiya topilmadi');
+    if (bankchi(req) && !bankYozuvi(o, await bankId(client))) throw new Error(BANK_XATO);
     //  Bekor qilingani hisobdan chiqqan — uni tuzatish hech narsani
     //  o'zgartirmasdi; kutib turgani esa hali qabul qilinmagan va
     //  uning yo'li boshqa: rad etiladi, xodim qaytadan yozadi.
@@ -1164,7 +1199,8 @@ router.post('/ops/:id/accept', need(...MANAGE), wrap(async (req, res) => {
 //  Qabul qilinmagan topshirishlar — kassirning navbati. Menejerga
 //  O'ZINIKI: u ham topshirgani turganini ko'rib tursin.
 router.get('/pending', need(...ANY), wrap(async (req, res) => {
-  const boss = isBoss(req);
+  //  Topshirishni qabul qilish — kassirniki; bankchiga faqat o'ziniki.
+  const boss = can(req, 'cash.manage');
   const { rows } = await db.query(
     `SELECT * FROM v_cash_ops
       WHERE status = 'pending'

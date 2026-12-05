@@ -64,7 +64,7 @@ function outGroups() {
   const ruxsat = (refs.my && refs.my.groups) || [];
   //  Ro'yxati bo'sh bo'lsa ham turadi: ilgari qator umuman chiqmasdi
   //  va kassir «xodimga pul berish yo'q ekan» deb o'ylardi.
-  const g = sarf ? [] : [['worker', "Xodim qo'liga pul (podotchyot)"]];
+  const g = sarf || refs.bank_only ? [] : [['worker', "Xodim qo'liga pul (podotchyot)"]];
   (refs.groups || []).forEach(x => {
     if (ozi && ruxsat.length && !ruxsat.includes(x.code)) return;
     if ((refs.items || []).some(i => i.group_code === x.code))
@@ -1081,4 +1081,4 @@ async function saveFix() {
 App.start(async () => {
   refs = await App.api('/api/cash/refs');
   await reload();
-}, 'cash.view', 'cash.entry', 'cash.manage');
+}, 'cash.view', 'cash.entry', 'cash.manage', 'cash.bank');

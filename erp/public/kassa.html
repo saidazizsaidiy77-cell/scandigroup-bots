@@ -112,6 +112,9 @@ const isMe = () => A === 'me';
 const W = /^w\d+$/.test(A) ? Number(A.slice(1)) : null;
 const isAcc = () => !isMe() && !W;
 let refs = null, here = null, ops = [], tab = 'in', boss = false, side = null;
+//  ★ FAQAT BANK (buxgalter, `cash.bank`): kirim va chiqim, xolos —
+//  xodimga pul, ko'chirish va boshlang'ich qoldiq kassirniki.
+let bankOnly = false;
 //  Oraliq tanlanganda serverdan keladigan ОСВ: boshiga · kirim ·
 //  chiqim · oxiriga (izoh: modules/cash.js).
 let davr = null;
@@ -213,8 +216,9 @@ function drawHead() {
     //  tomoni. Chiqimning ichida ham qolaveradi, lekin kassir buni
     //  kuniga bir necha marta qiladi va har safar guruh tanlab
     //  o'tirmasin (izoh: kassa-form.js, FORMS.give).
-    btn.push(['give', 'Xodimga podotchyot']);
-    btn.push(['out', 'Chiqim'], ['move', "Ko'chirish / valyuta"]);
+    if (!bankOnly) btn.push(['give', 'Xodimga podotchyot']);
+    btn.push(['out', 'Chiqim']);
+    if (!bankOnly) btn.push(['move', "Ko'chirish / valyuta"]);
   }
   //  Boshlang'ich qoldiq kassada ham, xodimning qo'lida ham bor: tizim
   //  ishga tushgan kuni pul ikkala joyda turgan edi. Yozadigan odam
@@ -230,7 +234,7 @@ function drawHead() {
   const faqatKassaga = isMe() && refs.my && refs.my.sarflaydi === false;
   $('btnBar').innerHTML = btn.map(([k, t], i) =>
     `<button ${i === 0 ? 'class="primary"' : ''} onclick="openForm('${k}')">${t}</button>`).join('')
-    + (!isMe() && boss ? `<button class="ic" title="Boshlang'ich qoldiq"
+    + (!isMe() && boss && !bankOnly ? `<button class="ic" title="Boshlang'ich qoldiq"
          onclick="openOpening()">✎ Boshlang'ich qoldiq</button>` : '')
     + (ozim ? `<span class="muted" style="font-size:13px"
         >Qo'lingizda korxona puli yo'q — podotchyot berilsa bu yerda
@@ -442,6 +446,7 @@ async function reload() {
     App.api('/api/cash/list' + (W ? '?all=1' : '')), App.api('/api/cash/refs')]);
   refs = r;
   boss = d.boss;
+  bankOnly = d.bank_only === true;
   here = isMe() ? d.me
        : W ? (d.workers || []).find(w => w.id === W)
        : d.rows.find(a => a.code === A);

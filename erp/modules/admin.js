@@ -540,7 +540,7 @@ const KALITLAR = [
 //  ashyo. Sahifa kalitni tugmani chizishdan oldin biladi va odamga
 //  sababini ekranda aytadi («tugmani topolmagan odam uni qidirib
 //  yurmasin» bilan bir xil qoida).
-const KALIT_OQISH = ['cash.view', 'cash.manage', 'cash.entry',
+const KALIT_OQISH = ['cash.view', 'cash.manage', 'cash.entry', 'cash.bank',
                      'materials.view', 'materials.manage', 'materials.request',
                      'admin.users'];
 

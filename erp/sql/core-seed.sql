@@ -94,6 +94,11 @@ INSERT INTO permissions (code, module, name) VALUES
   ('cash.view',         'cash',       'Kassa hisobotlarini ko''rish'),
   ('cash.entry',        'cash',       'Kirim / chiqim kiritish'),
   ('cash.manage',       'cash',       'Kassa yopish, tuzatish, tasdiqlash'),
+  --  ★ FAQAT BANK HISOB RAQAMI (zavod qarori, 2026-12) — buxgalter.
+  --  Bankka kirim, bankdan chiqim, bank yozuvini tuzatish va bekor
+  --  qilish; asosiy kassa, xodimlar puli va hisobotlar yopiq
+  --  (izoh: modules/cash.js, `bankchi`).
+  ('cash.bank',         'cash',       'Faqat bank hisob raqami: kirim, chiqim, tuzatish'),
   --
   --  ★ SUMMANI TUZATISH — ALOHIDA HUQUQ, va u FAQAT administratorda.
   --  `cash.manage` bor har kassir yozilgan operatsiyaning summasini
@@ -333,7 +338,7 @@ INSERT INTO role_permissions (role_code, permission_code) VALUES
   ('kassir',       'cash.view'), ('kassir', 'cash.entry'),
   ('kassir',       'cash.manage'),
 
-  ('buxgalter',    'cash.view'), ('buxgalter', 'cash.manage'),
+  ('buxgalter',    'cash.bank'),
   ('buxgalter',    'payroll.view'), ('buxgalter', 'payroll.manage'),
   ('buxgalter',    'warehouse.view'), ('buxgalter', 'sales.view'),
 
@@ -346,6 +351,13 @@ ON CONFLICT DO NOTHING;
 -- to'qnashmaydi.
 DELETE FROM role_permissions
  WHERE role_code = 'tsex_usta' AND permission_code = 'production.view';
+
+-- ★ BUXGALTERGA FAQAT BANK (zavod qarori, 2026-12). Ilgari unda
+-- kassirning to'liq huquqi bor edi: asosiy kassa, xodimlar qo'lidagi
+-- pul va moliyaviy hisobotlar. Endi `cash.bank` (yuqorida) — bank
+-- hisob raqamidagi kirim/chiqim, xolos.
+DELETE FROM role_permissions
+ WHERE role_code = 'buxgalter' AND permission_code IN ('cash.view', 'cash.manage');
 
 -- Ombor mudiridan ham xuddi shunday. production.view unga jurnal, zavod
 -- ko'rinishi, panel va mijozlarni ochardi — ular boshqa odamning ishi.

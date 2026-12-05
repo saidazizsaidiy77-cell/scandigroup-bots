@@ -222,7 +222,7 @@ const App = (() => {
     //  ★ VAZIFALAR (izoh: sql/tasks.sql) — hammaga ochiq: zavodning
     //  umumiy stoli, ish Telegram chatida yo'qolmasin.
     { code: 'tasks',      name: 'Vazifalar',            perm: [] },
-    { code: 'cash',       name: 'Bank va kassa',        perm: ['cash.view', 'cash.entry', 'cash.manage'] },
+    { code: 'cash',       name: 'Bank va kassa',        perm: ['cash.view', 'cash.entry', 'cash.manage', 'cash.bank'] },
     { code: 'sales',      name: 'Savdo',                perm: ['sales.view', 'sales.manage'] },
     //  ★ TA'MINOT VA XOM ASHYO — BITTA BO'LIM (zavod qarori, 2026-10).
     //  Ilgari ikkita edi va chegarasi hech qayerda ko'rinmasdi:
@@ -439,14 +439,14 @@ const App = (() => {
     { href: '/kassalar.html', mod: 'cash', nav: 'Kassalar',
       title: 'Bank va kassa', lead: 'Pul joylari',
       text: "Asosiy kassa va bank hisob raqami \u00b7 so'm va dollar \u00b7 xodimlar qo'lidagi pul",
-      perm: ['cash.view', 'cash.entry', 'cash.manage'] },
+      perm: ['cash.view', 'cash.entry', 'cash.manage', 'cash.bank'] },
     //  Menyuda ko'rinmaydi: kassaga faqat ro'yxat orqali kiriladi.
     //  Ro'yxatda qoladi — shusiz uning ustida turganda yuqoridagi
     //  bo'lim yonib turmaydi (ombor bilan bir xil).
     { href: '/kassa.html', mod: 'cash', nav: 'Kassa', hidden: true,
       title: 'Kassa', lead: 'Kirim, chiqim, qoldiq',
       text: "Bitta kassaning ichi \u00b7 kirim orderi \u00b7 chiqim va harajat \u00b7 boshlang'ich qoldiq",
-      perm: ['cash.view', 'cash.entry', 'cash.manage'] },
+      perm: ['cash.view', 'cash.entry', 'cash.manage', 'cash.bank'] },
     //  ★ KPI SAVDO BO'LIMIDA, hisobotlarda emas (zavod qarori,
     //  2026-10). «Hisobotlar» da allaqachon bo'limlar bo'yicha oylik
     //  reja turadi (`/kpi.html`) va ikkalasi bitta nom bilan yonma-yon

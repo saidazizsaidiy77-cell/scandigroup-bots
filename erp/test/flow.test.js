@@ -12383,7 +12383,7 @@ test('kassa lentasida oraliq: boshiga + kirim \u2212 chiqim = oxiriga',
   //  tanlangach savol boshqa bo'ladi \u2014 «sentabr oxirida qancha
   //  edi» (izoh: modules/cash.js, davrHisobi).
   const { db } = require('../db');
-  const kassir = await xodim('Sinov davr kassir', 'buxgalter');
+  const kassir = await xodim('Sinov davr kassir', 'kassir');
   const acc = (await H.id(
     `SELECT id, code FROM cash_accounts WHERE code = 'MAIN'`));
   const mijoz = (await H.id(
@@ -15042,6 +15042,82 @@ test('grafik: savdo/tushum/qarz va kirim/to\'lov/qarz boshqa hisobotlar bilan bi
   //  Huquqsiz xodim ko'rmaydi
   assert.equal((await korpus('GET', '/api/sales/grafik')).status, 403);
   assert.equal((await korpus('GET', '/api/purchasing/grafik')).status, 403);
+});
+
+test('buxgalter faqat bank hisob raqamida: kirim, chiqim, tuzatish, bekor', async () => {
+  //  ★ `cash.bank` (zavod qarori, 2026-12): asosiy kassa, xodimlar
+  //  qo'lidagi pul, ko'chirish va hisobotlar YOPIQ.
+  const bux = await xodim('Sinov bank buxgalter', 'buxgalter');
+  const bank = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'BANK'`)).id;
+  const main = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).id;
+  const mijoz = (await H.id(
+    `INSERT INTO customers (name) VALUES ('Sinov bank mijozi') RETURNING id`)).id;
+  const item = (await H.id(
+    `SELECT id FROM expense_items WHERE active AND NOT needs_worker
+        AND NOT needs_supplier ORDER BY id LIMIT 1`)).id;
+
+  //  Ro'yxatda va spravochnikda faqat bank.
+  const l = (await bux('GET', '/api/cash/list')).body;
+  assert.deepEqual(l.rows.map((r) => r.code), ['BANK']);
+  assert.equal(l.workers.length, 0, 'xodimlar puli ko\'rinmaydi');
+  assert.equal(l.bank_only, true);
+  const r = (await bux('GET', '/api/cash/refs')).body;
+  assert.deepEqual(r.accounts.map((a) => a.code), ['BANK']);
+  assert.equal(r.payable.length, 0);
+
+  //  Lenta: bank ochiladi, asosiy kassa va xodim yopiq.
+  assert.equal((await bux('GET', '/api/cash/ops?a=BANK')).status, 200);
+  assert.equal((await bux('GET', '/api/cash/ops?a=MAIN')).status, 403);
+  const w = (await H.id(`SELECT id FROM workers WHERE name = 'Administrator'`)).id;
+  assert.equal((await bux('GET', '/api/cash/ops?a=w' + w)).status, 403);
+  //  Parametrsiz lenta — faqat bank yozuvlari.
+  const hamma = (await bux('GET', '/api/cash/ops')).body.rows;
+  assert.ok(hamma.every((o) => (o.from_kind === 'account' && o.from_id === bank)
+    || (o.to_kind === 'account' && o.to_id === bank)), 'faqat bank');
+
+  //  Kirim va chiqim bankda — bo'ladi.
+  const kir = await bux('POST', '/api/cash/ops', {
+    from_kind: 'customer', from_id: mijoz, to_kind: 'account', to_id: bank,
+    currency: 'USD', amount: 500 });
+  assert.equal(kir.status, 200, kir.text);
+  const chiq = await bux('POST', '/api/cash/ops', {
+    from_kind: 'account', from_id: bank, to_kind: 'expense',
+    expense_item_id: item, pl_month: '2026-12-01', currency: 'USD', amount: 40 });
+  assert.equal(chiq.status, 200, chiq.text);
+
+  //  Asosiy kassaga, ko'chirish va xodimga — yo'q.
+  for (const b of [
+    { from_kind: 'customer', from_id: mijoz, to_kind: 'account', to_id: main },
+    { from_kind: 'account', from_id: bank, to_kind: 'account', to_id: main },
+    { from_kind: 'account', from_id: main, to_kind: 'account', to_id: bank },
+    { from_kind: 'account', from_id: bank, to_kind: 'worker', to_id: w },
+  ]) {
+    const x = await bux('POST', '/api/cash/ops', { ...b, currency: 'USD', amount: 1 });
+    assert.equal(x.status, 400, JSON.stringify(b));
+  }
+
+  //  Bank yozuvini tuzatadi va bekor qiladi — kirimni ham, chiqimni ham.
+  const fx = await bux('PATCH', `/api/cash/ops/${kir.body.id}/fix`,
+    { op_date: '2026-12-02', note: 'tuzatildi' });
+  assert.equal(fx.status, 200, fx.text);
+  assert.equal((await bux('PATCH', '/api/cash/ops/' + chiq.body.id)).status, 200);
+  assert.equal((await bux('PATCH', '/api/cash/ops/' + kir.body.id)).status, 200);
+
+  //  Asosiy kassadagi yozuvga tegolmaydi.
+  const kassaniki = await admin('POST', '/api/cash/ops', {
+    from_kind: 'customer', from_id: mijoz, to_kind: 'account', to_id: main,
+    currency: 'USD', amount: 7 });
+  assert.equal(kassaniki.status, 200, kassaniki.text);
+  assert.equal((await bux('PATCH', `/api/cash/ops/${kassaniki.body.id}/fix`,
+    { op_date: '2026-12-02' })).status, 400);
+  assert.equal((await bux('PATCH', '/api/cash/ops/' + kassaniki.body.id)).status, 403);
+
+  //  Hisobotlar, boshlang'ich qoldiq va qabul qilish — yopiq.
+  for (const u of ['/api/cash/pl', '/api/cash/dashboard', '/api/cash/flow',
+                   '/api/cash/expenses'])
+    assert.equal((await bux('GET', u)).status, 403, u);
+  assert.equal((await bux('PATCH', '/api/cash/accounts/' + bank,
+    { opening_usd: 1 })).status, 403);
 });
 
 test('yakun', async () => {

@@ -226,11 +226,13 @@ async function boot() {
   //  Bitta qatorli ro'yxat ortiqcha bosish bo'lardi (omborlar bilan
   //  bir xil qoida).
   if (!d.rows.length) { location.replace(d.me.href); return; }
+  //  ★ FAQAT BANK (buxgalter, `cash.bank`): bitta joy — to'g'ri ichiga.
+  if (d.bank_only && d.rows.length === 1) { location.replace(d.rows[0].href); return; }
   draw(d);
   App.kalitlar($('qoida'), ['minus_cash']);
 }
 
-App.start(boot, 'cash.view', 'cash.entry', 'cash.manage');
+App.start(boot, 'cash.view', 'cash.entry', 'cash.manage', 'cash.bank');
 </script>
 </body>
 </html>
