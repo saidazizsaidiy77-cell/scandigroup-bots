@@ -15182,6 +15182,50 @@ test('oylik hisoboti: hisoblandi, to\'landi, xodimsiz va foyda-zarar bilan solis
   assert.equal((await korpus('GET', '/api/payroll/report')).status, 403);
 });
 
+test('hisobot katagi: qachon va kimga — ro\'yxat jami katakka teng', async () => {
+  const q = 'from=2025-01&to=2027-12';
+  const flow = (await admin('GET', '/api/cash/flow?' + q)).body.rows;
+  const pl = (await admin('GET', '/api/cash/pl?' + q)).body.rows;
+  const yig = (rows) => Number(rows.reduce((a, r) => a + Number(r.amount_usd), 0).toFixed(2));
+  const ops = async (p) => (await admin('GET', '/api/cash/report-ops?' + q + '&'
+    + new URLSearchParams(p))).body;
+
+  //  Pul oqimi: kirim, ta'minotchiga to'lov va har harajat moddasi.
+  assert.equal((await ops({ dir: 'in' })).jami, yig(flow.filter((r) => r.dir === 'in')));
+  assert.equal((await ops({ dir: 'out', side: 'supplier' })).jami,
+    yig(flow.filter((r) => r.dir === 'out' && r.side === 'supplier')));
+  const moddalar = [...new Set(flow.filter((r) => r.dir === 'out' && r.side === 'expense')
+    .map((r) => r.item_id))];
+  assert.ok(moddalar.length, 'sinovda harajat bor');
+  for (const id of moddalar) {
+    const b = await ops({ dir: 'out', side: 'expense', item_id: id == null ? 'none' : id });
+    assert.equal(b.jami, yig(flow.filter((r) => r.dir === 'out' && r.side === 'expense'
+      && r.item_id === id)), 'modda ' + id);
+  }
+  //  Bitta oy.
+  const r0 = flow.find((r) => r.dir === 'out' && r.side === 'expense' && r.item_id);
+  const m = r0.mon.slice(0, 7);
+  assert.equal((await ops({ dir: 'out', side: 'expense', item_id: r0.item_id, month: m })).jami,
+    yig(flow.filter((r) => r.dir === 'out' && r.side === 'expense'
+      && r.item_id === r0.item_id && r.mon.slice(0, 7) === m)));
+
+  //  Foyda-zarar: har harajat moddasi foyda-zarar oyi bo'yicha.
+  for (const id of [...new Set(pl.filter((r) => r.kind === 'expense').map((r) => r.item_id))]) {
+    const b = await ops({ basis: 'pl', item_id: id });
+    assert.equal(b.jami, yig(pl.filter((r) => r.kind === 'expense' && r.item_id === id)),
+      'f-z modda ' + id);
+  }
+  //  Oylik qatorida xodimning ismi keladi.
+  const oylik = (await H.id(`SELECT expense_item_id AS id FROM cash_ops
+      WHERE staff_id IS NOT NULL AND status = 'ok' LIMIT 1`));
+  if (oylik) {
+    const b = await ops({ basis: 'pl', item_id: oylik.id });
+    assert.ok(b.rows.some((r) => r.staff_name), 'xodim ismi');
+  }
+  //  Huquqsiz — yopiq.
+  assert.equal((await korpus('GET', '/api/cash/report-ops?' + q + '&dir=in')).status, 403);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

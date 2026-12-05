@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#f3f2ef">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
+<script src="/tafsilot.js"></script>
+<style>td.bos{cursor:pointer} td.bos:hover{background:var(--surface-2);text-decoration:underline}</style>
 </head>
 <body>
 
@@ -211,12 +213,17 @@ function draw() {
           ${ms.map(m => `<td class="num" style="color:var(--bad)">${yoq[m] || ''}</td>`).join('')}
           <td class="num" style="color:var(--bad)"><b>${ty}</b></td></tr>` : '');
   };
-  const qator = (nom, by, cls, bosh) => {
+  //  `tf` — modda katagi bosilsa to'lovlari ochiladi (izoh: tafsilot.js).
+  TF = [];
+  const qator = (nom, by, cls, bosh, tf) => {
     const t = ms.reduce((a, m) => a + (by[m] || 0), 0);
+    const i = tf ? TF.push(tf) - 1 : -1;
+    const kat = (m, v) => i < 0 || !v ? '' :
+      ` bos" title="Qachon va kimga" onclick="event.stopPropagation();tafsil(${i}${m ? `,'${m}'` : ''})`;
     return `<tr class="${cls || ''}"${bosh || ''}>
       <td>${nom}</td>
-      ${ms.map(m => `<td class="num">${son(by[m])}</td>`).join('')}
-      <td class="num"><b>${t < 0 ? `<span style="color:var(--bad)">${usd(t)}</span>` : usd(t)}</b></td></tr>`;
+      ${ms.map(m => `<td class="num${kat(m, by[m])}">${son(by[m])}</td>`).join('')}
+      <td class="num${kat(null, t)}"><b>${t < 0 ? `<span style="color:var(--bad)">${usd(t)}</span>` : usd(t)}</b></td></tr>`;
   };
 
   //  Tannarx qatorlari — savdo TURKUMI bo'yicha (server tartibida):
@@ -292,7 +299,7 @@ function draw() {
           by, '', ` onclick="toggle('${g.code}')" style="cursor:pointer"`)
           + (ochiq.has(g.code) ? g.items.map(it =>
               qator(`<span style="padding-left:22px" class="muted">${esc(it.name)}</span>`,
-                    it.by)).join('') : '');
+                    it.by, '', '', { item_id: it.id, sarlavha: it.name })).join('') : '');
       }).join('')}
       ${qator('<b>FOYDA</b>', foyda)}
       ${qator('<span class="muted">− Divident</span>', div)}
@@ -305,6 +312,11 @@ function draw() {
       bo'yicha; sarfi yozilmagan konverga — katalogdagi normativ tannarx
       (Narxlar sahifasi); ish haqi harajatda. Ta'minotchiga to'lov bu
       yerda emas: material tannarx bo'lib kiradi.</p>`;
+}
+
+let TF = [];
+function tafsil(i, m) {
+  Tafsilot.och({ basis: 'pl', from: d.from, to: d.to, month: m || null, ...TF[i] });
 }
 
 function toggle(code) {

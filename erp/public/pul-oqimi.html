@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#f3f2ef">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
+<script src="/tafsilot.js"></script>
+<style>td.bos{cursor:pointer} td.bos:hover{background:var(--surface-2);text-decoration:underline}</style>
 </head>
 <body>
 
@@ -123,12 +125,17 @@ function draw() {
   });
   const tamin = sum(r => r.dir === 'out' && r.side === 'supplier');
 
-  const qator = (nom, by, bosh) => {
+  //  `tf` — katak bosilsa qaysi to'lovlar ochiladi (izoh: tafsilot.js).
+  TF = [];
+  const qator = (nom, by, bosh, tf) => {
     const t = ms.reduce((a, m) => a + (by[m] || 0), 0);
     if (!t && bosh === undefined) return '';
+    const i = tf ? TF.push(tf) - 1 : -1;
+    const kat = (m, v) => i < 0 || !v ? '' :
+      ` bos" title="Qachon va kimga" onclick="event.stopPropagation();tafsil(${i}${m ? `,'${m}'` : ''})`;
     return `<tr${bosh || ''}><td>${nom}</td>
-      ${ms.map(m => `<td class="num">${son(by[m])}</td>`).join('')}
-      <td class="num"><b>${t < 0 ? `<span style="color:var(--bad)">${usd(t)}</span>` : usd(t)}</b></td></tr>`;
+      ${ms.map(m => `<td class="num${kat(m, by[m])}">${son(by[m])}</td>`).join('')}
+      <td class="num${kat(null, t)}"><b>${t < 0 ? `<span style="color:var(--bad)">${usd(t)}</span>` : usd(t)}</b></td></tr>`;
   };
 
   $('body').innerHTML = `<div style="overflow-x:auto"><table>
@@ -136,7 +143,7 @@ function draw() {
       ${ms.map(m => `<th class="num">${oyNom(m)}</th>`).join('')}
       <th class="num">Jami</th></tr></thead>
     <tbody>
-      ${qator('<b>KIRIM</b> — mijozlardan', kirim, '')}
+      ${qator('<b>KIRIM</b> — mijozlardan', kirim, '', { dir: 'in', sarlavha: 'Kirim — mijozlardan' })}
       <!--  ★ AVVAL JAMI, KEYIN TAFSILOTI. Direktorning savoli «qancha
             chiqdi», keyin esa «nimaga». Ilgari harajat guruhlari
             yuqorida turib, «CHIQIM — jami» ularning ostida qolardi:
@@ -145,7 +152,8 @@ function draw() {
             surilardi. Endi jami qatorning O'ZIDA, tafsiloti esa uning
             ostida — kirim/chiqim/farq uchtasi ham bir xil o'qiladi. -->
       ${qator('<b>CHIQIM</b> — jami', chiqim, '')}
-      ${qator("Ta'minotchilarga to'lov", tamin)}
+      ${qator("Ta'minotchilarga to'lov", tamin, undefined,
+        { dir: 'out', side: 'supplier', sarlavha: "Ta'minotchilarga to'lov" })}
       ${guruh.map(g => {
         const by = {};
         g.items.forEach(it => ms.forEach(m => {
@@ -156,13 +164,19 @@ function draw() {
           ` onclick="toggle('${g.code}')" style="cursor:pointer"`)
           + (ochiq.has(g.code) ? g.items.map(it =>
               qator(`<span style="padding-left:22px" class="muted">${esc(it.name)}</span>`,
-                    it.by)).join('') : '');
+                    it.by, undefined, { dir: 'out', side: 'expense',
+                      item_id: it.id == null ? 'none' : it.id, sarlavha: it.name })).join('') : '');
       }).join('')}
       ${qator('<b>FARQ</b>', farq, '')}
     </tbody></table></div>
     <p class="muted" style="font-size:12px;margin-top:12px">
       Sana — to'lov kuni. Menejerdan kassaga topshirish va kassalar aro
       ko'chirish ichki harakat: hisobotga tushmaydi.</p>`;
+}
+
+let TF = [];
+function tafsil(i, m) {
+  Tafsilot.och({ basis: 'flow', from: d.from, to: d.to, month: m || null, ...TF[i] });
 }
 
 function toggle(code) { ochiq.has(code) ? ochiq.delete(code) : ochiq.add(code); draw(); }
