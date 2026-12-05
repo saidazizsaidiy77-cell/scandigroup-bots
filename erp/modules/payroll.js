@@ -11,10 +11,12 @@
 //  foyda-zarar oyi bo'yicha. Ikkinchi nusxa yozilmaydi: kassir
 //  «Oylik korpus · Abubakirov» deb yozgan zahoti bu yerda ko'rinadi.
 //
-//  Valyuta bo'yicha ALOHIDA (izoh: sql/cash.sql) — kurs yo'q.
+//  ★ DOLLARDA (zavod qarori, 2026-12; izoh: erp/ish-haqi-usd.js): so'mdagi
+//  to'lov so'mdagi qarzni yopadi, qolgani to'lov kursida dollardan.
 const express = require('express');
 const { db, wrap, audit } = require('../db');
 const { need } = require('../auth');
+const { hisobla } = require('../ish-haqi-usd');
 
 const router = express.Router();
 const KO = ['payroll.view', 'payroll.manage', 'payroll.shop'];
@@ -82,37 +84,35 @@ router.get('/', need(...KO), wrap(async (req, res) => {
   const sh = tsexlar(req);
   //  `month` ustuni — yozuvning SANASI: oy rejimida oyning 1-kuni,
   //  kunlik rejimda ishbay va to'lovning o'z kuni ($3).
+  //  ★ DOLLARDA (izoh: erp/ish-haqi-usd.js). Hodisalar — xodim bo'yicha
+  //  vaqt tartibida; `month` — yozuvning SANASI: oy rejimida oyning
+  //  1-kuni, kunlik rejimda ishbay va to'lovning o'z kuni ($2).
+  const hod = await db.query(`
+    SELECT worker_id, 'acc' AS kind, currency, amount, NULL::numeric AS amount_usd,
+           month::text AS month, id FROM payroll_accruals WHERE month <= $1
+    UNION ALL
+    SELECT worker_id, 'acc', 'USD', amount, amount,
+           (CASE WHEN $2 THEN work_date ELSE date_trunc('month', work_date)::date END)::text, id
+      FROM piece_work
+     WHERE CASE WHEN $2 THEN work_date ELSE date_trunc('month', work_date)::date END <= $1
+    UNION ALL
+    SELECT o.staff_id, 'pay', o.currency, o.amount, o.amount_usd,
+           (CASE WHEN $2 THEN ${TOLOV_KUNI}
+                 ELSE COALESCE(o.pl_month, date_trunc('month', o.op_date)::date) END)::text, o.id
+      FROM cash_ops o
+     WHERE o.status = 'ok' AND o.staff_id IS NOT NULL
+       AND CASE WHEN $2 THEN ${TOLOV_KUNI}
+                ELSE COALESCE(o.pl_month, date_trunc('month', o.op_date)::date) END <= $1
+    UNION ALL
+    SELECT id, 'open', 'UZS', pay_open_uzs, NULL, '0000-01-01', 0 FROM workers WHERE pay_open_uzs <> 0
+    UNION ALL
+    SELECT id, 'open', 'USD', pay_open_usd, NULL, '0000-01-01', 0 FROM workers WHERE pay_open_usd <> 0`,
+    [or.hi, or.kunlik]);
+  const H = hisobla(hod.rows, or.lo);
   const { rows } = await db.query(`
-    WITH h AS (
-      SELECT worker_id, currency, amount, month, 1 AS ishora FROM payroll_accruals
-      UNION ALL
-      SELECT worker_id, 'USD', amount,
-             CASE WHEN $3 THEN work_date ELSE date_trunc('month', work_date)::date END, 1
-        FROM piece_work
-      UNION ALL
-      SELECT o.staff_id, o.currency, o.amount,
-             CASE WHEN $3 THEN ${TOLOV_KUNI}
-                  ELSE COALESCE(o.pl_month, date_trunc('month', o.op_date)::date) END, -1
-        FROM cash_ops o WHERE o.status = 'ok' AND o.staff_id IS NOT NULL
-    ), s AS (
-      SELECT worker_id,
-        SUM(amount * ishora) FILTER (WHERE month < $1 AND currency = 'UZS') AS open_uzs,
-        SUM(amount * ishora) FILTER (WHERE month < $1 AND currency = 'USD') AS open_usd,
-        SUM(amount) FILTER (WHERE month >= $1 AND ishora = 1 AND currency = 'UZS') AS acc_uzs,
-        SUM(amount) FILTER (WHERE month >= $1 AND ishora = 1 AND currency = 'USD') AS acc_usd,
-        SUM(amount) FILTER (WHERE month >= $1 AND ishora = -1 AND currency = 'UZS') AS paid_uzs,
-        SUM(amount) FILTER (WHERE month >= $1 AND ishora = -1 AND currency = 'USD') AS paid_usd
-        FROM h WHERE month <= $2 GROUP BY worker_id
-    )
     SELECT w.id, w.name, w.position, w.staff_group, w.active,
            COALESCE(sc.name, w.dept) AS dept, sh.name AS shop,
-           (COALESCE(s.open_uzs, 0) + w.pay_open_uzs)::numeric(18,2) AS open_uzs,
-           (COALESCE(s.open_usd, 0) + w.pay_open_usd)::numeric(18,2) AS open_usd,
            w.pay_open_uzs, w.pay_open_usd, w.pay_open_on::text AS pay_open_on, w.pay_open_note,
-           COALESCE(s.acc_uzs, 0)::numeric(18,2)  AS acc_uzs,
-           COALESCE(s.acc_usd, 0)::numeric(18,2)  AS acc_usd,
-           COALESCE(s.paid_uzs, 0)::numeric(18,2) AS paid_uzs,
-           COALESCE(s.paid_usd, 0)::numeric(18,2) AS paid_usd,
            (SELECT COALESCE(SUM(p.amount), 0) FROM piece_work p
              WHERE p.worker_id = w.id
                AND CASE WHEN $3 THEN p.work_date
@@ -122,25 +122,25 @@ router.get('/', need(...KO), wrap(async (req, res) => {
              WHERE a.worker_id = w.id AND a.month BETWEEN $1 AND $2
              ORDER BY a.month DESC, a.currency DESC LIMIT 1) AS note
       FROM workers w
-      LEFT JOIN s ON s.worker_id = w.id
       LEFT JOIN sections sc ON sc.id = w.section_id
       LEFT JOIN shops    sh ON sh.id = w.shop_id
      --  Ishdan ketgan xodim ham turadi, agar hisobi yopilmagan bo'lsa:
      --  unga qarzimiz qolgan va u jimgina ro'yxatdan tushib ketmasin.
-     WHERE (w.active OR s.worker_id IS NOT NULL
-            OR w.pay_open_uzs <> 0 OR w.pay_open_usd <> 0)
+     WHERE (w.active OR w.id = ANY($5::int[]))
        AND ($4::int[] IS NULL OR COALESCE(w.shop_id, sc.shop_id) = ANY($4))
-     ORDER BY sh.name NULLS LAST, w.name`, [or.lo, or.hi, or.kunlik, sh]);
+     ORDER BY sh.name NULLS LAST, w.name`, [or.lo, or.hi, or.kunlik, sh, [...H.keys()]]);
+  const NOL = { open_uzs: 0, open_usd: 0, acc_uzs: 0, acc_usd: 0, paid_uzs: 0,
+                paid_usd: 0, paid_som: 0, close_uzs: 0, close_usd: 0 };
   for (const r of rows) {
-    r.close_uzs = (Number(r.open_uzs) + Number(r.acc_uzs) - Number(r.paid_uzs)).toFixed(2);
-    r.close_usd = (Number(r.open_usd) + Number(r.acc_usd) - Number(r.paid_usd)).toFixed(2);
+    const h = H.get(r.id) || NOL;
+    for (const k of Object.keys(NOL)) r[k] = h[k].toFixed(2);
   }
   //  Ishdan ketgan va hisobi nolga yopilgan xodim — keraksiz qator.
   const list = rows.filter((r) => r.active || ['open_uzs', 'open_usd', 'acc_uzs',
     'acc_usd', 'paid_uzs', 'paid_usd'].some((k) => Number(r[k])));
   const total = {};
   for (const k of ['open_uzs', 'open_usd', 'acc_uzs', 'acc_usd', 'paid_uzs',
-                   'paid_usd', 'close_uzs', 'close_usd'])
+                   'paid_usd', 'paid_som', 'close_uzs', 'close_usd'])
     total[k] = list.reduce((a, r) => a + Number(r[k]), 0).toFixed(2);
   res.json({ month: or.month ? or.month.slice(0, 7) : null,
              from: or.kunlik ? or.lo : null, to: or.kunlik ? or.hi : null,
@@ -166,8 +166,8 @@ router.get('/worker/:id', need(...KO), wrap(async (req, res) => {
     db.query(`SELECT to_char(month, 'YYYY-MM') AS month, currency, amount, note FROM payroll_accruals
                WHERE worker_id = $1 AND month BETWEEN $2 AND $3
                ORDER BY month, currency DESC`, [id, or.lo, or.hi]),
-    db.query(`SELECT o.id, o.doc_no, o.op_date, o.currency, o.amount, o.note,
-                     i.name AS item
+    db.query(`SELECT o.id, o.doc_no, o.op_date, o.currency, o.amount, o.amount_usd,
+                     o.rate, o.note, i.name AS item
                 FROM cash_ops o
                 LEFT JOIN expense_items i ON i.id = o.expense_item_id
                WHERE o.status = 'ok' AND o.staff_id = $1
