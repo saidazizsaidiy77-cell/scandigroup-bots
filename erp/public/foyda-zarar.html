@@ -22,9 +22,12 @@
     <div><label>Oygacha</label><input id="fTo" type="month" onchange="load()"></div>
     <button onclick="davr(0)">Shu yil</button>
     <button onclick="davr(-1)">O'tgan yil</button>
+    <button onclick="chop()">Chop etish</button>
     <button onclick="exportCsv()">Excelga yuklash</button>
   </div>
 </div>
+
+<div id="printHead" class="print-only print-head"></div>
 
 <div class="grid g3" style="margin-top:16px">
   <div class="card"><h2>Savdo</h2><div class="kpi" id="kIn">—<small> $</small></div>
@@ -45,6 +48,7 @@
       bilan bir xil; turkum qatori bosilsa shu yerda ochiladi. -->
 <div class="card" style="margin-top:16px" id="mahCard">
   <h2>Mahsulotlar bo'yicha — qaysi mahsulotdan qancha foyda</h2>
+  <h3 class="print-only" style="font-size:12px;margin:14px 0 6px">Mahsulotlar bo'yicha foyda</h3>
   <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px">
     <span id="mahChip" class="row" style="flex-wrap:wrap;gap:6px"></span>
     <input id="mahQ" placeholder="Mahsulot yoki turi (penal, stul…)" style="min-width:240px"
@@ -306,6 +310,23 @@ function draw() {
 function toggle(code) {
   ochiq.has(code) ? ochiq.delete(code) : ochiq.add(code);
   draw();
+}
+
+//  ★ CHOP ETISH (zavod qarori, 2026-12). Varaq o'zi aytsin: qaysi
+//  oraliq, uchta yakun (kartochkalar qog'ozda chiqmaydi), kim va
+//  qachon. Jadval ekrandagidek: ochilgan guruh moddalari bilan.
+function chop() {
+  const now = new Date();
+  const ikki = (n) => String(n).padStart(2, '0');
+  const xodim = App.me()?.name ? ` · ${esc(App.me().name)}` : '';
+  const ms = oylar();
+  $('printHead').innerHTML = `
+    <h1>Foyda-zarar · ${ms.length ? oyNom(ms[0]) + (ms.length > 1 ? ' — ' + oyNom(ms[ms.length - 1]) : '') : ''}</h1>
+    <div class="meta">Savdo: <b>${$('kIn').textContent}</b> · Tannarx + harajat: <b>${
+      $('kOut').textContent}</b> · Foyda: <b>${$('kPr').textContent}</b> (${esc($('kPrIz').textContent)})</div>
+    <div class="meta">Chop etildi ${ikki(now.getDate())}.${ikki(now.getMonth() + 1)}.${
+      now.getFullYear()} ${ikki(now.getHours())}:${ikki(now.getMinutes())}${xodim}</div>`;
+  window.print();
 }
 
 function exportCsv() {
