@@ -383,10 +383,24 @@ router.get('/ops', need(...ANY), wrap(async (req, res) => {
         AND ($4::date IS NULL OR op_date <= $4)
         AND ($5::text IS NULL OR doc_no ILIKE '%' || $5 || '%'
              OR from_name ILIKE '%' || $5 || '%' OR to_name ILIKE '%' || $5 || '%')
+        --  ★ VALYUTA VA TO'LOV TURI FILTRI (zavod qarori, 2026-12).
+        --  Valyuta — chiqqan YOKI tushgan valyuta (almashishda ikkalasi).
+        --  Turi — SHU joyga nisbatan ikkinchi tomon; harajat esa
+        --  guruhi bo'yicha (ta'minotchiga to'lovning moddasi ham).
+        AND ($7::text IS NULL OR currency = $7 OR to_currency = $7)
+        AND ($8::text IS NULL OR $8 = CASE WHEN from_kind = $1 AND from_id = $2
+                                           THEN to_kind ELSE from_kind END
+             OR ($1::text IS NULL AND $8 IN (from_kind, to_kind)))
+        AND ($9::text IS NULL OR expense_item_id IN
+              (SELECT id FROM expense_items WHERE group_code = $9))
       ORDER BY op_date DESC, id DESC
       LIMIT 500`,
     [sideKind, sideId, req.query.from || null, req.query.to || null,
-     req.query.q || null, dir]);
+     req.query.q || null, dir,
+     ['UZS', 'USD'].includes(req.query.cur) ? req.query.cur : null,
+     ['customer', 'supplier', 'expense', 'worker', 'account'].includes(req.query.tur)
+       ? req.query.tur : null,
+     String(req.query.guruh || '').trim() || null]);
   //  ★ YO'NALISHNI SERVER AYTADI. Lenta bitta JOY haqida va o'sha joy
   //  kim ekanini shu yerda hal qilinadi — sahifa esa har qatorda
   //  «kirimmi yoki chiqimmi» degan savolga SHU tomondan javob beradi.

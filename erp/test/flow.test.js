@@ -15344,6 +15344,25 @@ test('ish haqi dollarda: so\'mdagi to\'lov to\'lov kursida dollar qarzini yopadi
   assert.equal(Number(kun.close_usd), 800);
 });
 
+test('kassa lentasi: valyuta va to\'lov turi filtri', async () => {
+  const L = async (p) => (await admin('GET', '/api/cash/ops?a=MAIN&' + new URLSearchParams(p))).body.rows;
+  const main = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).id;
+  const ikkinchi = (o) => (o.from_kind === 'account' && o.from_id === main ? o.to_kind : o.from_kind);
+  const som = await L({ cur: 'UZS' });
+  assert.ok(som.length && som.every((o) => o.currency === 'UZS' || o.to_currency === 'UZS'));
+  const mijoz = await L({ tur: 'customer' });
+  assert.ok(mijoz.length && mijoz.every((o) => ikkinchi(o) === 'customer'));
+  const harajat = await L({ tur: 'expense', cur: 'USD' });
+  assert.ok(harajat.every((o) => ikkinchi(o) === 'expense'
+    && (o.currency === 'USD' || o.to_currency === 'USD')));
+  const maosh = await L({ guruh: 'MAOSH' });
+  const { db } = require('../db');
+  const ids = (await db.query(`SELECT id FROM expense_items WHERE group_code = 'MAOSH'`)).rows.map((r) => r.id);
+  assert.ok(maosh.length && maosh.every((o) => ids.includes(o.expense_item_id)));
+  //  Noma'lum tur — e'tiborsiz (hammasi).
+  assert.equal((await L({ tur: 'xato' })).length, (await L({})).length);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

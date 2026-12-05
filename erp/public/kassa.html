@@ -139,7 +139,7 @@ let davr = null;
 //  ★ HAVOLADAN OCHILISH (`?q=P26-0123&tab=out`): Oylik hisobotidagi
 //  hujjat raqami kassaning o'sha qatorini qidiruv bilan ochadi.
 const URLQ = new URLSearchParams(location.search);
-const f = { from: '', to: '', q: URLQ.get('q') || '' };
+const f = { from: '', to: '', q: URLQ.get('q') || '', cur: '', tur: '' };
 
 //  ★ MINUS QOLDIQ — XATO BELGISI, javob emas (zavod qarori, 2026-10;
 //  kalit `minus_cash`). Javonda manfiy pul turmaydi: raqam minusga
@@ -281,7 +281,10 @@ async function go(k) { tab = k; drawHead(); await loadOps(); }
 async function loadOps() {
   const q = new URLSearchParams({ a: A });
   if (tab !== 'all') q.set('dir', tab);
-  Object.entries(f).forEach(([k, v]) => v && q.set(k, v));
+  Object.entries(f).forEach(([k, v]) => v && k !== 'tur' && q.set(k, v));
+  //  Turi: «g:KOD» — harajat guruhi, qolgani — ikkinchi tomon turi.
+  if (f.tur.startsWith('g:')) q.set('guruh', f.tur.slice(2));
+  else if (f.tur) q.set('tur', f.tur);
   const d = await App.api('/api/cash/ops?' + q);
   ops = d.rows; side = d.side; davr = d.davr;
   drawOps();
@@ -379,8 +382,35 @@ const pulMatn = (cur, amt) => cur === 'UZS'
   ? `${uzs(amt)} <span class="muted" style="font-size:11px">so'm</span>`
   : `${usd(amt)} <span class="muted" style="font-size:11px">$</span>`;
 
+//  ★ VALYUTA VA TO'LOV TURI (zavod qarori, 2026-12). Turi — shu
+//  kassaga nisbatan ikkinchi tomon; harajat guruhlari alohida qator.
+function turOptions() {
+  const t = [['', 'Hammasi'], ['customer', 'Mijoz'], ['supplier', "Ta'minotchi"],
+             ['worker', 'Xodim'], ['account', "Kassalar aro (ko'chirish)"],
+             ['expense', 'Harajat — hammasi']];
+  const g = ((refs && refs.groups) || []).map(x => ['g:' + x.code, x.name]);
+  const opt = ([v, n]) => `<option value="${esc(v)}"${f.tur === v ? ' selected' : ''}>${esc(n)}</option>`;
+  return t.map(opt).join('') + (g.length
+    ? `<optgroup label="Harajat guruhi">${g.map(opt).join('')}</optgroup>` : '');
+}
+//  Filtr qo'yilganda — ko'rsatilgan qatorlarning jami.
+function filtrJami() {
+  if (!(f.cur || f.tur || f.q) || !ops.length) return '';
+  const ok = ops.filter(o => o.status === 'ok');
+  const yig = (kir, k) => ok.filter(o => kirimmi(o) === kir
+      && (f.cur !== 'UZS' || tomon(o).cur === 'UZS'))
+    .reduce((a, o) => a + Number(tomon(o)[k] || 0), 0);
+  const som = f.cur === 'UZS';
+  const fm = (v) => som ? `${uzs(v)} so'm` : `${usd(v)} $`;
+  const k = som ? 'amt' : 'usd';
+  return `<div class="muted" style="font-size:13px;margin-top:10px">Ko'rsatilgan
+    ${ok.length} ta: kirim <b class="mny-in">+${fm(yig(true, k))}</b> ·
+    chiqim <b class="mny-out">&minus;${fm(yig(false, k))}</b>${ops.length >= 500
+      ? ' · <span class="late">500 qator bilan cheklangan — oraliqni toraytiring</span>' : ''}</div>`;
+}
+
 function drawOps() {
-  const bor = f.from || f.to || f.q;
+  const bor = f.from || f.to || f.q || f.cur || f.tur;
   $('body').innerHTML = `<div class="card" style="margin-bottom:16px">
     <div class="fields">
       <div><label>Sanadan</label>
@@ -390,9 +420,15 @@ function drawOps() {
       <div><label>Qidiruv</label>
         <input value="${esc(f.q)}" placeholder="P26-0001 yoki nom"
           onchange="setF('q', this.value)"></div>
+      <div><label>Valyuta</label>
+        <select onchange="setF('cur', this.value)">${[['', 'Hammasi'], ['UZS', "So'm"], ['USD', 'Dollar']]
+          .map(([v, n]) => `<option value="${v}"${f.cur === v ? ' selected' : ''}>${n}</option>`).join('')}
+        </select></div>
+      <div><label>To'lov turi</label>
+        <select onchange="setF('tur', this.value)">${turOptions()}</select></div>
       <div>${bor ? `<label>&nbsp;</label>
         <button style="width:100%" onclick="clearF()">Tozalash</button>` : ''}</div>
-    </div>${davrQator()}</div>
+    </div>${filtrJami()}${davrQator()}</div>
     <div class="card">
     ${ops.length ? `<div style="overflow-x:auto"><table>
       <thead><tr><th>№</th><th>Sana</th><th>Kim</th><th class="num">Summa</th>
