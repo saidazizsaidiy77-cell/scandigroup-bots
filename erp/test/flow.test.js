@@ -15309,6 +15309,41 @@ test('bank kartalari: pul faqat bank hisobidan o\'tadi va unga qaytadi', async (
   await H.id(`UPDATE cash_accounts SET name = 'Karta 1' WHERE id = $1 RETURNING id`, [k1.id]);
 });
 
+test('ish haqi dollarda: so\'mdagi to\'lov to\'lov kursida dollar qarzini yopadi', async () => {
+  //  ★ Zavod qarori (2026-12): oylik dollarda, bank so'mda to'laydi.
+  const w = (await H.id(`INSERT INTO workers (name, position) VALUES ('Sinov ish haqi dollar', 'Usta')
+                          RETURNING id`)).id;
+  const item = (await H.id(`SELECT id FROM expense_items WHERE group_code = 'MAOSH'
+                              AND needs_worker ORDER BY id LIMIT 1`)).id;
+  const bank = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'BANK'`)).id;
+  assert.equal((await admin('PUT', '/api/payroll/accrual',
+    { worker_id: w, month: '2026-10', currency: 'USD', amount: 600 })).status, 200);
+  assert.equal((await admin('PUT', '/api/payroll/accrual',
+    { worker_id: w, month: '2026-11', currency: 'USD', amount: 600 })).status, 200);
+  //  Oktabr: 5 000 000 so'm, kurs 12 500 → 400 $.
+  const t = await admin('POST', '/api/cash/ops', { from_kind: 'account', from_id: bank,
+    to_kind: 'expense', expense_item_id: item, pl_month: '2026-10-01', staff_id: w,
+    currency: 'UZS', amount: 5000000, rate: 12500, op_date: '2026-10-28' });
+  assert.equal(t.status, 200, t.text);
+
+  const okt = (await admin('GET', '/api/payroll?month=2026-10')).body.rows.find((x) => x.id === w);
+  assert.equal(Number(okt.paid_usd), 400);
+  assert.equal(Number(okt.paid_uzs), 0, 'so\'m qarzi yo\'q — hammasi dollarga');
+  assert.equal(Number(okt.paid_som), 5000000);
+  assert.equal(Number(okt.close_usd), 200);
+  assert.equal(Number(okt.close_uzs), 0);
+  const noy = (await admin('GET', '/api/payroll?month=2026-11')).body.rows.find((x) => x.id === w);
+  assert.equal(Number(noy.open_usd), 200, 'oktabr qoldig\'i noyabr boshiga');
+  assert.equal(Number(noy.close_usd), 800);
+  //  Kassadagi umumiy hisob — o'sha raqam.
+  const sp = (await admin('GET', `/api/cash/staff-paid?worker_id=${w}&month=2026-11`)).body;
+  assert.deepEqual(sp.balance, { UZS: 0, USD: 800 });
+  //  Kunlik rejim ham xuddi shunday.
+  const kun = (await admin('GET', '/api/payroll?from=2026-10-01&to=2026-11-15')).body
+    .rows.find((x) => x.id === w);
+  assert.equal(Number(kun.close_usd), 800);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

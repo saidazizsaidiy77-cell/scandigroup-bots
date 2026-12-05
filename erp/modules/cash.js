@@ -28,6 +28,7 @@ const { db, wrap, audit, kalit } = require('../db');
 //  joyda yozilsa bir kun bir-biridan ajralib ketardi.
 const { scopeOf } = require('./units');
 const { need, ownOf } = require('../auth');
+const { hisobla } = require('../ish-haqi-usd');
 const notify = require('../notify');
 
 const router = express.Router();
@@ -588,24 +589,26 @@ router.get('/staff-paid', need(...ANY), wrap(async (req, res) => {
                  WHERE worker_id = $1 AND date_trunc('month', work_date)::date = $2) x
                GROUP BY currency`, [wid, m]),
     //  ★ UMUMIY HISOB — ish haqi sahifasidagi «oxiriga» bilan AYNAN bir
-    //  xil: boshlang'ich qoldiq + shu oygacha hisoblangan (ishbay bilan)
-    //  − shu oygacha to'langan. Musbat — korxona xodimga qarzdor,
-    //  manfiy — xodim korxonaga qarzdor.
-    db.query(`SELECT currency, SUM(amount)::numeric(18,2) AS amount FROM (
-                SELECT 'UZS' AS currency, pay_open_uzs AS amount FROM workers WHERE id = $1
-                UNION ALL
-                SELECT 'USD', pay_open_usd FROM workers WHERE id = $1
-                UNION ALL
-                SELECT currency, amount FROM payroll_accruals
-                 WHERE worker_id = $1 AND month <= $2
-                UNION ALL
-                SELECT 'USD', amount FROM piece_work
-                 WHERE worker_id = $1 AND date_trunc('month', work_date)::date <= $2
-                UNION ALL
-                SELECT currency, -amount FROM cash_ops
-                 WHERE status = 'ok' AND staff_id = $1
-                   AND COALESCE(pl_month, date_trunc('month', op_date)::date) <= $2) x
-               GROUP BY currency`, [wid, m]),
+    //  xil va o'sha funksiyadan (erp/ish-haqi-usd.js): so'mdagi to'lov
+    //  so'mdagi qarzni yopadi, qolgani to'lov kursida dollardan.
+    //  Musbat — korxona xodimga qarzdor, manfiy — xodim korxonaga.
+    db.query(`SELECT $1::int AS worker_id, 'open' AS kind, 'UZS' AS currency,
+                     pay_open_uzs AS amount, NULL::numeric AS amount_usd,
+                     '0000-01-01' AS month, 0 AS id FROM workers WHERE id = $1
+              UNION ALL
+              SELECT $1, 'open', 'USD', pay_open_usd, NULL, '0000-01-01', 0 FROM workers WHERE id = $1
+              UNION ALL
+              SELECT worker_id, 'acc', currency, amount, NULL, month::text, id FROM payroll_accruals
+               WHERE worker_id = $1 AND month <= $2
+              UNION ALL
+              SELECT worker_id, 'acc', 'USD', amount, amount,
+                     date_trunc('month', work_date)::date::text, id FROM piece_work
+               WHERE worker_id = $1 AND date_trunc('month', work_date)::date <= $2
+              UNION ALL
+              SELECT staff_id, 'pay', currency, amount, amount_usd,
+                     COALESCE(pl_month, date_trunc('month', op_date)::date)::text, id FROM cash_ops
+               WHERE status = 'ok' AND staff_id = $1
+                 AND COALESCE(pl_month, date_trunc('month', op_date)::date) <= $2`, [wid, m]),
   ]);
   const jam = (rows) => {
     const o = { UZS: 0, USD: 0 };
@@ -613,7 +616,10 @@ router.get('/staff-paid', need(...ANY), wrap(async (req, res) => {
     return o;
   };
   res.json({ month: m.slice(0, 7), paid: jam(paid.rows), accrued: jam(acc.rows),
-             balance: jam(bal.rows), ops: paid.rows });
+             balance: (() => {
+               const h = hisobla(bal.rows, null).get(wid);
+               return h ? { UZS: h.close_uzs, USD: h.close_usd } : { UZS: 0, USD: 0 };
+             })(), ops: paid.rows });
 }));
 
 router.post('/ops', need('cash.entry', 'cash.manage', 'cash.bank'), wrap(async (req, res) => {
