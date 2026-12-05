@@ -15136,6 +15136,52 @@ test('buxgalter faqat bank hisob raqamida: kirim, chiqim, tuzatish, bekor', asyn
               RETURNING worker_id`);
 });
 
+test('oylik hisoboti: hisoblandi, to\'landi, xodimsiz va foyda-zarar bilan solishtiruv', async () => {
+  const w = (await H.id(`INSERT INTO workers (name, position) VALUES ('Sinov oylik xodimi', 'Usta')
+                          RETURNING id`)).id;
+  const item = (await H.id(`SELECT id FROM expense_items WHERE group_code = 'MAOSH'
+                              AND needs_worker ORDER BY id LIMIT 1`)).id;
+  const main = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).id;
+  //  Noyabr oyligi: 5 000 000 so'm hisoblandi, dekabrda 3 000 000 berildi.
+  await H.id(`INSERT INTO payroll_accruals (worker_id, month, currency, amount)
+              VALUES ($1, '2026-11-01', 'UZS', 5000000) RETURNING id`, [w]);
+  const t = await admin('POST', '/api/cash/ops', {
+    from_kind: 'account', from_id: main, to_kind: 'expense', expense_item_id: item,
+    pl_month: '2026-11-01', staff_id: w, currency: 'UZS', amount: 3000000, rate: 12500,
+    op_date: '2026-12-03' });
+  assert.equal(t.status, 200, t.text);
+  //  Xodimi tanlanmagan eski yozuv (needs_worker'dan oldin) — to'g'ridan bazaga.
+  await H.id(`INSERT INTO cash_ops (doc_no, op_date, from_kind, from_id, to_kind,
+                currency, amount, pl_month, expense_item_id, status)
+              VALUES ('P26-OYX1', '2026-11-20', 'account', $1, 'expense', 'USD', 77,
+                      '2026-11-01', $2, 'ok') RETURNING id`, [main, item]);
+
+  const b = (await admin('GET', '/api/payroll/report?from=2026-11&to=2026-11')).body;
+  const r = b.rows.find((x) => x.worker_id === w);
+  assert.ok(r, 'xodim noyabrda');
+  assert.equal(r.oy, '2026-11', 'dekabrda berilgani noyabr oyligi');
+  assert.equal(r.h_uzs, 5000000);
+  assert.equal(r.t_uzs, 3000000);
+  assert.equal(r.q_uzs, 2000000);
+  assert.equal(r.tolovlar.length, 1);
+  assert.equal(r.tolovlar[0].qayerdan, 'Asosiy kassa');
+  assert.ok(b.xodimsiz.some((x) => x.doc_no === 'P26-OYX1'), 'xodimsiz ro\'yxatda');
+  //  Solishtiruv: foyda-zarar = biriktirilgan + biriktirilmagan.
+  const S = b.solishtir;
+  assert.equal(Number((S.biriktirilgan + S.biriktirilmagan).toFixed(2)), S.fz_maosh);
+  const pl = (await admin('GET', '/api/cash/pl?from=2026-11&to=2026-11')).body.rows
+    .filter((x) => x.kind === 'expense' && x.group_code === 'MAOSH')
+    .reduce((a, x) => a + Number(x.amount_usd), 0);
+  assert.equal(S.fz_maosh, Number(pl.toFixed(2)));
+
+  //  Huquq: faqat direktor va administrator.
+  const dir = await xodim('Sinov oylik direktor', 'direktor');
+  assert.equal((await dir('GET', '/api/payroll/report')).status, 200);
+  const hr = await xodim('Sinov oylik hr', 'hr');
+  assert.equal((await hr('GET', '/api/payroll/report')).status, 403);
+  assert.equal((await korpus('GET', '/api/payroll/report')).status, 403);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

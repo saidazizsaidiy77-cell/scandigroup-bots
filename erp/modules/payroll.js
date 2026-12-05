@@ -373,4 +373,123 @@ router.post('/opening/import', need(YOZ),
     } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
   }));
 
+// ═══════════════════════════════════════════════ OYLIK HISOBOTI
+//
+//  ★ ZAVOD QARORI (2026-12): oylik bo'yicha savollar ko'p — «kimga,
+//  qachon, qaysi oy uchun, qaysi moddadan». Javob bitta jadvalda: har
+//  xodim × oy — hisoblandi (oylik + ishbay), to'landi (kassadan,
+//  `staff_id`), qoldig'i va to'lovlarning o'zi (sana, hujjat, modda,
+//  qaysi kassadan). Oy — foyda-zarar oyi, «Ish haqi» sahifasi bilan
+//  bir xil (`pl_month`, bo'lmasa to'lov oyi).
+//
+//  ★ XODIMSIZ OYLIK — alohida ro'yxat. «Xodimlar maoshi» guruhiga
+//  yozilgan, lekin kimga berilgani tanlanmagan to'lov foyda-zararda
+//  turadi, hech kimning hisobida esa yo'q — savollarning ko'pi shundan.
+//  Pastda solishtiruv: foyda-zarardagi guruh jami = xodimga
+//  biriktirilgani + biriktirilmagani.
+//
+//  Faqat direktor va administrator (`payroll.report`).
+router.get('/report', need('payroll.report'), wrap(async (req, res) => {
+  const d = new Date();
+  const lo = oy(req.query.from) || `${d.getFullYear()}-01-01`;
+  const hi = oy(req.query.to) || bugungiOy();
+  if (lo > hi) return res.status(400).json({ error: 'Oraliq noto\'g\'ri' });
+  const OYI = `COALESCE(o.pl_month, date_trunc('month', o.op_date)::date)`;
+  const [hisob, tolov, xodimsiz, guruh] = await Promise.all([
+    db.query(`
+      SELECT worker_id, to_char(month, 'YYYY-MM') AS oy,
+             SUM(amount) FILTER (WHERE currency = 'UZS')::numeric(18,2) AS uzs,
+             SUM(amount) FILTER (WHERE currency = 'USD')::numeric(18,2) AS usd,
+             SUM(ishbay)::numeric(18,2) AS ishbay,
+             --  Kim hisobladi: tsex boshlig'i o'z odamlariga ham yozadi
+             --  (payroll.accrue) — savol «buni kim qo'ydi» ham bo'ladi.
+             string_agg(DISTINCT kim, ', ') AS kim
+        FROM (SELECT a.worker_id, a.month, a.currency, a.amount, 0 AS ishbay, w.name AS kim
+                FROM payroll_accruals a LEFT JOIN workers w ON w.id = a.created_by
+              UNION ALL
+              SELECT worker_id, date_trunc('month', work_date)::date, 'USD', amount, amount, NULL
+                FROM piece_work) h
+       WHERE month BETWEEN $1 AND $2
+       GROUP BY 1, 2`, [lo, hi]),
+    db.query(`
+      SELECT o.staff_id AS worker_id, to_char(${OYI}, 'YYYY-MM') AS oy,
+             o.id, o.doc_no, o.op_date, o.currency, o.amount, o.amount_usd, o.note,
+             o.expense_item AS modda, ei.group_code AS guruh,
+             o.from_name AS qayerdan, o.created_by_name AS yozdi
+        FROM v_cash_ops o
+        LEFT JOIN expense_items ei ON ei.id = o.expense_item_id
+       WHERE o.status = 'ok' AND o.staff_id IS NOT NULL
+         AND ${OYI} BETWEEN $1 AND $2
+       ORDER BY o.op_date, o.id`, [lo, hi]),
+    db.query(`
+      SELECT to_char(${OYI}, 'YYYY-MM') AS oy, o.id, o.doc_no, o.op_date,
+             o.currency, o.amount, o.amount_usd, o.note, o.expense_item AS modda,
+             o.from_name AS qayerdan, o.to_name AS kimga, o.created_by_name AS yozdi
+        FROM v_cash_ops o
+        JOIN expense_items ei ON ei.id = o.expense_item_id
+       WHERE o.status = 'ok' AND o.staff_id IS NULL AND ei.group_code = 'MAOSH'
+         AND ${OYI} BETWEEN $1 AND $2
+       ORDER BY o.op_date, o.id`, [lo, hi]),
+    //  Foyda-zarardagi «Xodimlar maoshi» — `v_expenses` bilan bir xil.
+    db.query(`
+      SELECT COALESCE(SUM(amount_usd), 0)::numeric(16,2) AS jami
+        FROM v_expenses WHERE group_code = 'MAOSH' AND pl_month BETWEEN $1 AND $2`,
+      [lo, hi]),
+  ]);
+  const ids = [...new Set([...hisob.rows, ...tolov.rows].map((r) => r.worker_id))];
+  const { rows: xodimlar } = await db.query(`
+    SELECT w.id, w.name, w.position, w.active,
+           COALESCE(sc.name, w.dept) AS dept, sh.name AS shop
+      FROM workers w
+      LEFT JOIN sections sc ON sc.id = w.section_id
+      LEFT JOIN shops    sh ON sh.id = w.shop_id
+     WHERE w.id = ANY($1)`, [ids]);
+  const xm = new Map(xodimlar.map((w) => [w.id, w]));
+  const qator = new Map();
+  const ol = (wid, m) => {
+    const k = wid + '|' + m;
+    if (!qator.has(k)) {
+      const w = xm.get(wid) || {};
+      qator.set(k, { worker_id: wid, oy: m, name: w.name, position: w.position,
+        dept: w.dept, shop: w.shop, active: w.active,
+        h_uzs: 0, h_usd: 0, ishbay: 0, h_kim: null, t_uzs: 0, t_usd: 0, t_jami: 0, tolovlar: [] });
+    }
+    return qator.get(k);
+  };
+  for (const r of hisob.rows) {
+    const q = ol(r.worker_id, r.oy);
+    q.h_uzs += Number(r.uzs || 0); q.h_usd += Number(r.usd || 0); q.ishbay += Number(r.ishbay || 0);
+    q.h_kim = r.kim || null;
+  }
+  for (const r of tolov.rows) {
+    const q = ol(r.worker_id, r.oy);
+    if (r.currency === 'UZS') q.t_uzs += Number(r.amount); else q.t_usd += Number(r.amount);
+    q.t_jami += Number(r.amount_usd || 0);
+    const { worker_id, oy: _o, ...t } = r;
+    q.tolovlar.push(t);
+  }
+  const rows = [...qator.values()].sort((a, b) => a.oy.localeCompare(b.oy)
+    || String(a.shop || 'я').localeCompare(String(b.shop || 'я'))
+    || String(a.name).localeCompare(String(b.name)));
+  for (const r of rows) {
+    r.moddalar = [...new Set(r.tolovlar.map((t) => t.modda).filter(Boolean))];
+    r.q_uzs = Number((r.h_uzs - r.t_uzs).toFixed(2));
+    r.q_usd = Number((r.h_usd - r.t_usd).toFixed(2));
+  }
+  const yig = (a, k) => Number(a.reduce((s, r) => s + Number(r[k] || 0), 0).toFixed(2));
+  //  Solishtiruv faqat `pl_month` li to'lovlarda emas, hammasida —
+  //  v_expenses `o.pl_month` ni o'qiydi, harajat esa doim oyli yoziladi.
+  const maoshBiriktirilgan = Number(tolov.rows.filter((t) => t.guruh === 'MAOSH')
+    .reduce((s, t) => s + Number(t.amount_usd || 0), 0).toFixed(2));
+  res.json({
+    from: lo.slice(0, 7), to: hi.slice(0, 7), rows,
+    xodimsiz: xodimsiz.rows,
+    jami: { h_uzs: yig(rows, 'h_uzs'), h_usd: yig(rows, 'h_usd'), ishbay: yig(rows, 'ishbay'),
+            t_uzs: yig(rows, 't_uzs'), t_usd: yig(rows, 't_usd'), t_jami: yig(rows, 't_jami'),
+            xodimsiz: yig(xodimsiz.rows, 'amount_usd') },
+    solishtir: { fz_maosh: Number(guruh.rows[0].jami), biriktirilgan: maoshBiriktirilgan,
+                 biriktirilmagan: yig(xodimsiz.rows, 'amount_usd') },
+  });
+}));
+
 module.exports = router;
