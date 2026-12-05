@@ -28,7 +28,7 @@ async function loadWorker(workerId) {
     db.query(
       `SELECT wr.role_code AS code, r.name, r.surface,
               wr.scope_shop_id, wr.scope_line_id, wr.scope_channel,
-              wr.scope_warehouse_id, wr.scope_own, wr.price_kind
+              wr.scope_warehouse_id, wr.scope_own, wr.price_kind, r.no_tasks
          FROM worker_roles wr JOIN roles r ON r.code = wr.role_code
         WHERE wr.worker_id = $1 ORDER BY r.sort`, [workerId]),
     //  Qo'shimcha tsexlar (izoh: sql/production.sql) — doirani kengaytiradi
@@ -104,6 +104,9 @@ async function loadWorker(workerId) {
     //  (izoh: sql/cash.sql). Savdo bo'limi eskicha qolaveradi — aks
     //  holda unga boshqa menejerning buyurtmasi ham ochilib ketardi.
     cash_all: w.cash_all_customers === true,
+    //  ★ VAZIFALAR YOPIQ — xodimning HAMMA roli belgili bo'lsa
+    //  (izoh: sql/tasks.sql).
+    no_tasks: roles.rows.length > 0 && roles.rows.every((r) => r.no_tasks === true),
     //  ★ MIJOZGA CHIQARISHGA RUXSATNI BITTA ODAM BERADI (izoh:
     //  sql/sales.sql). Buyurtmani har menejer yozadi, lekin chiqish
     //  kunini bitta odam nazorat qiladi — belgi XODIMDA, rolda emas:

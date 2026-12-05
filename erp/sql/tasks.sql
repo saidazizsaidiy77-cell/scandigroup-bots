@@ -127,3 +127,11 @@ ALTER TABLE task_comments DROP CONSTRAINT IF EXISTS task_comments_body_check;
 --  Rasm o'chirilsa xabar matn bo'lib ketaveradi (`SET NULL`).
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS
   task_file_id INT REFERENCES task_files(id) ON DELETE SET NULL;
+
+--  ★ VAZIFALARSIZ ROL (zavod qarori, 2026-12). Doska hammaga ochiq
+--  (izoh: modules/tasks.js), lekin buxgalterning ishi bitta — bank
+--  hisob raqami — va menyusida boshqa bo'lim turmasin. Belgi ROLDA:
+--  xodimning HAMMA roli belgili bo'lsagina doska yopiladi (ikkinchi
+--  roli bor odam uni ko'raveradi). Chegara SERVERDA ham.
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS no_tasks BOOLEAN NOT NULL DEFAULT false;
+UPDATE roles SET no_tasks = true WHERE code = 'buxgalter' AND NOT no_tasks;

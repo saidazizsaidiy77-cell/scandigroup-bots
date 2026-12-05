@@ -339,8 +339,6 @@ INSERT INTO role_permissions (role_code, permission_code) VALUES
   ('kassir',       'cash.manage'),
 
   ('buxgalter',    'cash.bank'),
-  ('buxgalter',    'payroll.view'), ('buxgalter', 'payroll.manage'),
-  ('buxgalter',    'warehouse.view'), ('buxgalter', 'sales.view'),
 
   ('hr',           'payroll.view'), ('hr', 'admin.users')
 ON CONFLICT DO NOTHING;
@@ -358,6 +356,12 @@ DELETE FROM role_permissions
 -- hisob raqamidagi kirim/chiqim, xolos.
 DELETE FROM role_permissions
  WHERE role_code = 'buxgalter' AND permission_code IN ('cash.view', 'cash.manage');
+-- Savdo, ombor va ish haqi ham (zavod qarori, 2026-12): buxgalterning
+-- menyusida faqat «Bank va kassa» qoladi.
+DELETE FROM role_permissions
+ WHERE role_code = 'buxgalter'
+   AND permission_code IN ('payroll.view', 'payroll.manage',
+                           'warehouse.view', 'sales.view');
 
 -- Ombor mudiridan ham xuddi shunday. production.view unga jurnal, zavod
 -- ko'rinishi, panel va mijozlarni ochardi — ular boshqa odamning ishi.
