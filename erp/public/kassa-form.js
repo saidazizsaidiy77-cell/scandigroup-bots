@@ -459,6 +459,7 @@ function openForm(kind) {
   if (!F) return;
   form = kind;
   editId = null;
+  dollarQotgan = false;
   const bugun = isoDay(new Date());
   //  Harajat — chiqimning bir turi, alohida tugma emas: kassir «kimga»
   //  o'rniga harajat moddasini tanlaydi va shu zahoti foyda-zarar oyi
@@ -565,7 +566,7 @@ function openForm(kind) {
                 va endi katak ham shuni oladi. -->
           <div id="fRateBox"><label>Kurs, 1$ = so'm</label>
             <input id="fRate" type="number" min="0" step="0.0001" inputmode="decimal"
-              value="${refs.rate || ''}" oninput="calc()">
+              value="${refs.rate || ''}" oninput="dollarQotgan = false; calc()">
             <div class="hint" id="fRateHint">${refs.rate ? 'oxirgi kurs' : ''}</div></div>
 
           <!--  ★ QAYSI OYNING FOYDA-ZARARIGA: to'lov bugun ketadi,
@@ -650,6 +651,15 @@ function calc() {
     return;
   }
   if ($('fToAmtBox')) $('fToAmtBox').hidden = true;
+  //  ★ DOLLAR YOZILGAN BO'LSA U QOTADI (zavod qarori, 2026-12): odam
+  //  avval dollarni, keyin so'mni yozsa, so'm o'zgarganda KURS qayta
+  //  chiqadi — dollar eski kurs bilan qayta hisoblanib, yozgani
+  //  o'chib ketmaydi. Kurs qo'lda yozilsa — yana dollar hisoblanadi.
+  if (so && dollarQotgan && Number($('fSum').value) > 0) {
+    $('fSum').readOnly = false;
+    kursHisobla();
+    return;
+  }
   const r = Number($('fRate').value) || 0;
   const d = so ? (r > 0 ? a / r : 0) : a;
   //  Dollarda kurs yo'q: raqam summaning O'ZI va uni tahrirlash
@@ -673,7 +683,9 @@ const almashish = () => !!($('fToCur') && $('fToCur').value
 //  boshlang'ich qoldiq oynasida bu YO'Q va qo'shilmaydi ham. Bu yerda
 //  esa BITTA pul ikki xil yozilgan: bank o'sha to'lovni 9 000 000 so'm
 //  ham, 762 $ ham deb ko'rsatgan, ya'ni kurs — haqiqat, taxmin emas.
+let dollarQotgan = false;
 function kursHisobla() {
+  dollarQotgan = Number(($('fSum') || {}).value) > 0;
   if (!$('fCur') || $('fCur').value !== 'UZS' || almashish()) return;
   const a = Number($('fAmt').value) || 0;
   const d = Number($('fSum').value) || 0;
@@ -1047,11 +1059,14 @@ function fixSet(k, v) {
 function fixMoney(k, v) {
   const F = fixState;
   if (k === 'amount') F.amount = v;
-  if (k === 'rate') F.rate = v;
+  if (k === 'rate') { F.rate = v; F.usdQotgan = false; }
   const so = F.cur === 'UZS';
-  if (k === 'usd') {
+  //  Dollar qo'lda yozilgan bo'lsa so'm o'zgarganda KURS qayta chiqadi
+  //  (yaratish oynasidagi `dollarQotgan` bilan bir xil qoida).
+  if (k === 'usd') F.usdQotgan = Number(v) > 0;
+  if (k === 'usd' || (k === 'amount' && F.usdQotgan && $('xSum'))) {
     if (!so) return;
-    const a = Number(F.amount) || 0, d = Number(v) || 0;
+    const a = Number(F.amount) || 0, d = Number(k === 'usd' ? v : $('xSum').value) || 0;
     if (!(a > 0 && d > 0)) return;
     //  To'rt xona — bazadagi ustun bilan bir xil (NUMERIC(14,4)).
     F.rate = String(Number((a / d).toFixed(4)));
