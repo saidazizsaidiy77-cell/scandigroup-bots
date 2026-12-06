@@ -14541,7 +14541,13 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
   assert.equal(await pl4(), 72, 'sarf 20 ≥ 22 × 90% — haqiqiy sarf');
   //  ★ SARF NORMATIVDAN KAM — normativ: 20 < 50 × 90%
   await admin('PATCH', '/api/catalog/products/' + penal.id, { std_cost: 50 });
-  assert.equal(await pl4(), 3 * 50 + 12, 'kam sarf o\'rniga normativ + furnitura');
+  //  ★ NORMATIV ICHIDA FURNITURA BOR: normativ olingan donaga yuk
+  //  xatidagi furnitura yana qo'shilmaydi (ikki marta bo'lmasin).
+  assert.equal(await pl4(), 3 * 50, 'kam sarf o\'rniga normativ, furnitura uning ichida');
+  //  Sarf olingan donada esa furnitura qo'shiladi.
+  await admin('PATCH', '/api/catalog/products/' + penal.id, { std_cost: 22 });
+  assert.equal(await pl4(), 72, 'sarf + furnitura');
+  await admin('PATCH', '/api/catalog/products/' + penal.id, { std_cost: 50 });
   //  ★ DEKABRDAN NORMATIV YO'Q: chegara sanasidan boshlab sarfi
   //  yozilmagan dona «tannarxsiz», kam sarf esa O'Z holicha qoladi;
   //  undan oldingi oy normativ bilan qoladi.
@@ -14549,7 +14555,7 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
   m5 = await pl5();
   assert.ok(m5.manba.some((x) => x.manba === 'yoq' && Number(x.qty) === 2), 'maydan normativ yo\'q');
   assert.ok(!m5.manba.some((x) => x.manba === 'normativ'));
-  assert.equal(await pl4(), 3 * 50 + 12, 'aprel — normativ qoladi');
+  assert.equal(await pl4(), 3 * 50, 'aprel — normativ qoladi');
   await oxiri('2032-04-01');
   assert.equal(await pl4(), 72, 'apreldan — faqat haqiqiy sarf');
   await oxiri('2026-12-01');
