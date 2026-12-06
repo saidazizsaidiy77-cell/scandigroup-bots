@@ -15363,6 +15363,60 @@ test('kassa lentasi: valyuta va to\'lov turi filtri', async () => {
   assert.equal((await L({ tur: 'xato' })).length, (await L({})).length);
 });
 
+test('tannarxdan spisaniyega: ombor qoldig\'i o\'zgarmaydi, foyda-zarardan chiqadi', async () => {
+  const { db } = require('../db');
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE kind = 'material'
+    AND shop_id IS NOT NULL AND is_active ORDER BY id LIMIT 1`)).id;
+  const m = (await H.id(`INSERT INTO materials (name, uom) VALUES ('Sinov spisaniye', 'kg')
+    RETURNING id`)).id;
+  await db.query(
+    `INSERT INTO material_moves (material_id, from_kind, to_kind, to_id, qty, moved_on, ccy, price)
+     VALUES ($1, 'opening', 'warehouse', $2, 10, '2027-01-01', 'USD', 2)`, [m, wh]);
+  const ok = await admin('POST', '/api/materials/tsex-cogs',
+    { items: [{ warehouse_id: wh, material_id: m, qty: 6 }], months: ['2027-03', '2027-04'] });
+  assert.equal(ok.status, 200, ok.text);
+  const qol = async () => Number((await H.id(`SELECT COALESCE(SUM(qty), 0) AS qty FROM v_material_stock
+    WHERE warehouse_id = $1 AND material_id = $2`, [wh, m])).qty);
+  const tan = async () => Number((await H.id(`SELECT COALESCE(SUM(amount_usd), 0) AS s FROM v_pl_month
+    WHERE kind = 'cogs' AND item_name = 'Xom ashyo (tsex ombori)'
+      AND pl_month BETWEEN '2027-03-01' AND '2027-04-01'`)).s);
+  assert.equal(await qol(), 4);
+  assert.equal(await tan(), 12);
+
+  const usta = H.api(base, await H.sessionFor('Korpus ustasi'));
+  assert.equal((await usta('POST', '/api/materials/cogs-to-writeoff',
+    { manba: 'tsex_eski', from: '2027-03', to: '2027-04' })).status, 403);
+  const r = await admin('POST', '/api/materials/cogs-to-writeoff',
+    { manba: 'tsex_eski', from: '2027-03', to: '2027-04' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.qatorlar, 2);
+  assert.equal(r.body.jami, 12);
+  assert.equal(await qol(), 4, 'ombor qoldig\'i o\'sha');
+  assert.equal(await tan(), 0, 'foyda-zarardan chiqdi');
+  //  Ikkinchi marta — o'tkaziladigan qator yo'q.
+  assert.equal((await admin('POST', '/api/materials/cogs-to-writeoff',
+    { manba: 'tsex_eski', from: '2027-03', to: '2027-04' })).status, 400);
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [m]);
+});
+
+test('foyda-zarar: zavod qurilishi investitsiya — harajat emas, foydadan keyin', async () => {
+  const it = await H.id(`SELECT id, is_invest FROM expense_items WHERE lower(name) = 'zavod qurilishi'`);
+  assert.equal(it.is_invest, true);
+  const main = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).id;
+  const t = await admin('POST', '/api/cash/ops', { from_kind: 'account', from_id: main,
+    to_kind: 'expense', expense_item_id: it.id, pl_month: '2027-05-01',
+    currency: 'USD', amount: 900, op_date: '2027-05-10' });
+  assert.equal(t.status, 200, t.text);
+  const pl = (await admin('GET', '/api/cash/pl?from=2027-05&to=2027-05')).body.rows;
+  const sum = (k) => pl.filter((x) => x.kind === k).reduce((a, x) => a + Number(x.amount_usd), 0);
+  assert.equal(sum('invest'), 900);
+  assert.ok(!pl.some((x) => x.kind === 'expense' && x.item_id === it.id), 'harajatda yo\'q');
+  //  Pul oqimida — bor.
+  const flow = (await admin('GET', '/api/cash/flow?from=2027-05&to=2027-05')).body.rows;
+  assert.ok(flow.some((x) => x.item_id === it.id && Number(x.amount_usd) === 900));
+  await admin('PATCH', '/api/cash/ops/' + t.body.id);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

@@ -1422,6 +1422,9 @@ router.get('/dashboard', need(...READ), wrap(async (req, res) => {
               --  Divident foydadan KEYIN (izoh: sql/cash.sql, is_dividend)
               COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind = 'dividend'), 0)::numeric
                 AS divident,
+              --  Investitsiya ham foydadan keyin (izoh: sql/cash.sql, is_invest)
+              COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind = 'invest'), 0)::numeric
+                AS investitsiya,
               --  Tannarx — chiqib ketgan mahsulotning materiali
               COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind = 'cogs'), 0)::numeric
                 AS tannarx

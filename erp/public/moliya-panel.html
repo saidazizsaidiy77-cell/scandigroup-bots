@@ -106,7 +106,8 @@ async function load() {
       //  Divident foydadan KEYIN (zavod qarori, 2026-11): u harajat
       //  emas, ya'ni foydani kamaytirmaydi — faqat yozib turiladi.
       hint: 'savdo − tannarx − harajat'
-        + (jam('divident') ? ` · divident ${Panel.pul(jam('divident'))}` : '') },
+        + (jam('divident') ? ` · divident ${Panel.pul(jam('divident'))}` : '')
+        + (jam('investitsiya') ? ` · investitsiya ${Panel.pul(jam('investitsiya'))}` : '') },
   ]);
 
   Panel.kpi($('kpis2'), [

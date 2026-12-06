@@ -241,8 +241,17 @@ function draw() {
   //  ★ DIVIDENT FOYDADAN KEYIN (zavod qarori, 2026-11): harajat emas,
   //  foydani taqsimlash. Qolgani — «Qoldiq» (ta'sischi bitta, ya'ni taqsimlanmagan foyda degan qatlam yo'q).
   const div = yig(r => r.kind === 'dividend');
+  //  ★ INVESTITSIYA FOYDADAN KEYIN (zavod qarori, 2026-12): zavod
+  //  qurilishi — mulk, oyning harajati emas (izoh: sql/cash.sql).
+  const inv = yig(r => r.kind === 'invest');
+  const invM = [];
+  d.rows.filter(r => r.kind === 'invest').forEach(r => {
+    let i = invM.find(x => x.id === r.item_id);
+    if (!i) invM.push(i = { id: r.item_id, name: r.item_name, by: {} });
+    i.by[key(r)] = (i.by[key(r)] || 0) + Number(r.amount_usd);
+  });
   const qoldi = {};
-  ms.forEach(m => qoldi[m] = (foyda[m] || 0) - (div[m] || 0));
+  ms.forEach(m => qoldi[m] = (foyda[m] || 0) - (div[m] || 0) - (inv[m] || 0));
 
   $('body').innerHTML = `<div style="overflow-x:auto"><table>
     <thead><tr><th>Ko'rsatkich</th>
@@ -278,7 +287,10 @@ function draw() {
           ochiq.has('TANNARX') ? '&minus;' : '+'}</span><b>Tannarx</b> — chiqqan mahsulotning materiali va furniturasi`,
         cogs, '', ` onclick="toggle('TANNARX')" style="cursor:pointer"`)}
       ${ochiq.has('TANNARX') ? tan.map(t =>
-        qator(`<span style="padding-left:22px" class="muted">${esc(t.name)}</span>`,
+        qator(`<span style="padding-left:22px" class="muted">${esc(t.name)}</span>${ESKI[t.name] && App.can('sales.fix')
+          ? ` <button class="ic no-print" style="font-size:11px;padding:2px 8px;margin-left:6px"
+               onclick="event.stopPropagation();spisaniyega('${ESKI[t.name]}', '${esc(t.name)}')"
+               title="Normativ tannarx bilan ikki marta ayirilmasin">→ spisaniyega</button>` : ''}`,
               t.by, '', ` data-t="${esc(t.name)}" onclick="mahTur(this.dataset.t)" style="cursor:pointer" title="Mahsulotlarini ko'rish"`)).join('') + manbaQator() : ''}
       ${qator(`<span class="muted" style="margin-right:6px">${
           ochiq.has('YALPI') ? '&minus;' : '+'}</span><b>Yalpi foyda</b>`,
@@ -303,6 +315,8 @@ function draw() {
       }).join('')}
       ${qator('<b>FOYDA</b>', foyda)}
       ${qator('<span class="muted">− Divident</span>', div)}
+      ${invM.map(it => qator(`<span class="muted">− Investitsiya: ${esc(it.name)}</span>`,
+          it.by, '', '', { item_id: it.id, sarlavha: it.name })).join('')}
       ${qator('<b>Qoldiq</b>', qoldi)}
     </tbody></table></div>
     <p class="muted" style="font-size:12px;margin-top:12px">
@@ -312,6 +326,21 @@ function draw() {
       bo'yicha; sarfi yozilmagan konverga — katalogdagi normativ tannarx
       (Narxlar sahifasi); ish haqi harajatda. Ta'minotchiga to'lov bu
       yerda emas: material tannarx bo'lib kiradi.</p>`;
+}
+
+//  ★ TANNARXDAN SPISANIYEGA (zavod qarori, 2026-12; izoh:
+//  modules/materials.js, `cogs-to-writeoff`). Ombor qoldig'i o'zgarmaydi.
+const ESKI = { 'Xom ashyo (zavod ombori)': 'xom_eski', 'Xom ashyo (tsex ombori)': 'tsex_eski',
+               'Furnitura (eski chiqim)': 'furn_eski' };
+async function spisaniyega(manba, nom) {
+  if (!confirm(`«${nom}» — ${d.from} … ${d.to} oralig'idagi qatorlar tannarxdan SPISANIYEGA o'tkazilsinmi?\n\n`
+    + "Ombor qoldig'i o'zgarmaydi (son va sana o'sha). Foyda-zarardan bu summa chiqadi.")) return;
+  try {
+    const r = await App.api('/api/materials/cogs-to-writeoff', { method: 'POST',
+      body: JSON.stringify({ manba, from: d.from, to: d.to }) });
+    alert(`${r.qatorlar} ta qator o'tkazildi · ${usd(r.jami)} $ foyda-zarardan chiqdi`);
+    load();
+  } catch (e) { alert(e.message); }
 }
 
 let TF = [];
@@ -394,7 +423,9 @@ function exportCsv() {
   push('FOYDA', f);
   const dv = yig(r => r.kind === 'dividend');
   push('Divident', dv);
-  const q = {}; ms.forEach(m => q[m] = (f[m] || 0) - (dv[m] || 0));
+  const iv = yig(r => r.kind === 'invest');
+  push('Investitsiya', iv);
+  const q = {}; ms.forEach(m => q[m] = (f[m] || 0) - (dv[m] || 0) - (iv[m] || 0));
   push('Qoldiq', q);
   const csv = '﻿' + qat.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`)
     .join(';')).join('\n');

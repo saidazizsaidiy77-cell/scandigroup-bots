@@ -1767,6 +1767,68 @@ router.post('/tsex-cogs', need('sales.fix'), wrap(async (req, res) => {
   } finally { client.release(); }
 }));
 
+// ═══════════════════════════════════ TANNARXDAN SPISANIYEGA O'TKAZISH
+//
+//  ★ ZAVOD QARORI (2026-12). Ombordagi ortiqcha xom ashyo tannarxga
+//  chiqarilgan edi (`to_kind = 'cogs'`, yuqorida), lekin o'sha oylarda
+//  sarfi yozilmagan konverlarga NORMATIV tannarx allaqachon olingan
+//  (`v_cogs_lines`, manba `normativ`) — bitta material foyda-zararda
+//  ikki marta ayirildi. Chora: o'sha qatorlar SPISANIYE bo'ladi.
+//
+//  Qator O'Z JOYIDA almashadi: soni, sanasi, ombori, narxi o'zgarmaydi
+//  — ombor qoldig'i faqat beruvchi tomonga qaraydi (`v_material_flow`),
+//  ya'ni bugungi va o'tgan kunlardagi qoldiq aynan o'sha. Foyda-zarardan
+//  esa chiqadi (`v_cogs_lines` faqat `cogs` ni o'qiydi).
+//  Boshlang'ich qoldiqdan («faqat tannarx») yozilgani omborga tegmagan
+//  — u spisaniye emas, shunchaki bekor qilinadi.
+//
+//  Manba foyda-zarardagi qator bilan bir xil: `xom_eski` (zavod
+//  ombori), `tsex_eski` (tsex ombori), `furn_eski` (Furnitura ombori).
+const ESKI_SQL = {
+  furn_eski: `w.code = 'FURN'`,
+  tsex_eski: `w.code IS DISTINCT FROM 'FURN' AND COALESCE(w.owner_shop_id, w.shop_id) IS NOT NULL`,
+  xom_eski:  `w.code IS DISTINCT FROM 'FURN' AND COALESCE(w.owner_shop_id, w.shop_id) IS NULL`,
+};
+router.post('/cogs-to-writeoff', need('sales.fix'), wrap(async (req, res) => {
+  const manba = String(req.body.manba || '');
+  const OY = /^\d{4}-\d{2}$/;
+  const from = String(req.body.from || ''), to = String(req.body.to || '');
+  if (!ESKI_SQL[manba]) return res.status(400).json({ error: "Manba noto'g'ri" });
+  if (!OY.test(from) || !OY.test(to) || from > to)
+    return res.status(400).json({ error: "Oraliq noto'g'ri" });
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const shart = `m.to_kind = 'cogs' AND m.status = 'ok'
+        AND m.moved_on >= $1::date AND m.moved_on < ($2::date + interval '1 month')
+        AND ${ESKI_SQL[manba]}`;
+    const { rows } = await client.query(
+      `SELECT m.id, m.from_kind,
+              m.qty * COALESCE(m.price_usd, m.price) AS summa
+         FROM material_moves m LEFT JOIN warehouses w ON w.id = m.from_id
+        WHERE ${shart} FOR UPDATE OF m`, [from + '-01', to + '-01']);
+    if (!rows.length) throw Object.assign(new Error("O'tkaziladigan qator yo'q"), { status: 400 });
+    const ombordan = rows.filter((r) => r.from_kind === 'warehouse').map((r) => r.id);
+    const bosh = rows.filter((r) => r.from_kind !== 'warehouse').map((r) => r.id);
+    if (ombordan.length)
+      await client.query(`UPDATE material_moves SET to_kind = 'writeoff',
+                            note = COALESCE(note, '') || ' — tannarxdan spisaniyega'
+                           WHERE id = ANY($1)`, [ombordan]);
+    if (bosh.length)
+      await client.query(`UPDATE material_moves SET status = 'cancelled' WHERE id = ANY($1)`, [bosh]);
+    const jami = Math.round(rows.reduce((a, r) => a + Number(r.summa || 0), 0) * 100) / 100;
+    await audit(req, { module: 'materials', action: 'cogs-to-writeoff', entity: 'material_moves',
+                       payload: { manba, from, to, spisaniye: ombordan.length,
+                                  bekor: bosh.length, ids: rows.map((r) => r.id) } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true, qatorlar: rows.length, spisaniye: ombordan.length,
+               bekor: bosh.length, jami });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
+
 router.get('/furn/orders', need(...VIEW), wrap(async (req, res) => {
   //  ★ CHIQIB KETGANLARI HAM (zavod qarori, 2026-11; `?tab=shipped`).
   //  Navbat chiqarilgach bo'shaydi va «nima berdik» degan savolga
