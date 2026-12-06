@@ -1699,18 +1699,19 @@ WITH chegara AS (
         FROM raqam r JOIN soni s USING (conveyor_no)),
     qator AS (
       SELECT date_trunc('month', u.ship_on)::date AS pl_month, u.product_id,
-             u.conveyor_no, u.qty::numeric AS qty, u.buy_price, d.narx
+             u.conveyor_no, u.qty::numeric AS qty, u.buy_price, d.narx, u.order_no
         FROM production_units u LEFT JOIN dona d USING (conveyor_no)
        WHERE u.status = 'shipped' AND u.ship_on IS NOT NULL
       UNION ALL
       --  mijozdan qaytgani — qaytgan oyda ayiriladi
       SELECT date_trunc('month', r.ret_on)::date, u.product_id, u.conveyor_no,
-             -i.qty::numeric, u.buy_price, d.narx
+             -i.qty::numeric, u.buy_price, d.narx, u.order_no
         FROM cust_return_items i
         JOIN cust_returns r ON r.id = i.return_id AND r.status = 'accepted'
         JOIN production_units u ON u.id = i.unit_id
-        LEFT JOIN dona d ON d.conveyor_no = u.conveyor_no)
-SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty,
+        LEFT JOIN dona d ON d.conveyor_no = u.conveyor_no),
+    asosiy AS (
+SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty, q.order_no,
        CASE WHEN q.buy_price IS NOT NULL THEN q.qty * q.buy_price
             WHEN q.narx IS NOT NULL AND (n.std IS NULL
                  OR q.narx >= n.std * c.k) THEN q.qty * q.narx
@@ -1726,12 +1727,27 @@ SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty,
   FROM qator q JOIN products p ON p.id = q.product_id CROSS JOIN chegara c
   --  normativ faqat `normativ_oxiri` dan oldingi oylarda
   CROSS JOIN LATERAL (SELECT CASE WHEN q.pl_month < c.oxiri
-                                  THEN p.std_cost END AS std) n
+                                  THEN p.std_cost END AS std) n),
+    --  ★ NORMATIV ICHIDA FURNITURA BOR (zavod qarori, 2026-12).
+    --  Katalogdagi normativ tannarxga furnitura ham kirgan. Normativ
+    --  olingan donaga yuk xatidagi furnitura yana qo'shilsa — ikki
+    --  marta. Shuning uchun buyurtmadagi shu mahsulot furniturasidan
+    --  faqat normativsiz (sarf/xarid) donalar ulushi tannarxga tushadi.
+    --  Dekabrdan normativ yo'q — ulush har doim 1.
+    ulush AS (
+      SELECT order_no, product_id,
+             COALESCE(SUM(qty) FILTER (WHERE manba <> 'normativ'), 0)
+             / NULLIF(SUM(qty), 0) AS k
+        FROM asosiy WHERE qty > 0 AND order_no IS NOT NULL
+       GROUP BY 1, 2)
+SELECT pl_month, product_id, conveyor_no, qty, amount, manba, sarf_narx
+  FROM asosiy
 UNION ALL
 --  yuk xatiga yozilgan furnitura — o'sha mahsulotning turkumiga
 SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
-       n.summa, 'furnitura', NULL
+       n.summa * COALESCE(ul.k, 1), 'furnitura', NULL
   FROM narxli n JOIN orders o ON o.id = n.to_id
+  LEFT JOIN ulush ul ON ul.order_no = o.order_no AND ul.product_id = n.product_id
  WHERE n.to_kind = 'order' AND o.status = 'shipped' AND o.shipped_on IS NOT NULL
 UNION ALL
 --  eski furnitura chiqimi va tsex omboridan tannarxga — mahsuloti
