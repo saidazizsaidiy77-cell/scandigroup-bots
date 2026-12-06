@@ -14513,6 +14513,10 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
   assert.equal(Number(oy.tannarx), 72);
   assert.equal(Number(oy.foyda), Number(oy.tushum) - 72 - Number(oy.harajat));
 
+  //  Sinov oylari (2032) normativ hali o'chmagan davr bo'lsin.
+  const oxiri = async (v) => db.query(
+    `UPDATE app_settings SET val = $1 WHERE key = 'normativ_oxiri'`, [v]);
+  await oxiri('2099-01-01');
   //  ★ NORMATIV TANNARX: sarfi yozilmagan konver avval «tannarxi yo'q»
   //  bo'lib turadi, katalogda normativ qo'yilgach o'sha bilan tushadi.
   const u2 = (await admin('POST', '/api/units/', { items: [
@@ -14538,6 +14542,17 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
   //  ★ SARF NORMATIVDAN KAM — normativ: 20 < 50 × 90%
   await admin('PATCH', '/api/catalog/products/' + penal.id, { std_cost: 50 });
   assert.equal(await pl4(), 3 * 50 + 12, 'kam sarf o\'rniga normativ + furnitura');
+  //  ★ DEKABRDAN NORMATIV YO'Q: chegara sanasidan boshlab sarfi
+  //  yozilmagan dona «tannarxsiz», kam sarf esa O'Z holicha qoladi;
+  //  undan oldingi oy normativ bilan qoladi.
+  await oxiri('2032-05-01');
+  m5 = await pl5();
+  assert.ok(m5.manba.some((x) => x.manba === 'yoq' && Number(x.qty) === 2), 'maydan normativ yo\'q');
+  assert.ok(!m5.manba.some((x) => x.manba === 'normativ'));
+  assert.equal(await pl4(), 3 * 50 + 12, 'aprel — normativ qoladi');
+  await oxiri('2032-04-01');
+  assert.equal(await pl4(), 72, 'apreldan — faqat haqiqiy sarf');
+  await oxiri('2026-12-01');
   const nr = (await admin('GET', '/api/catalog/prices?q=' + encodeURIComponent(penal.name))).body.rows
     .find((r) => r.id === penal.id);
   assert.equal(Number(nr.std_cost), 50);

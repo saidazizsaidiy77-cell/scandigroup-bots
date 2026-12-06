@@ -1656,11 +1656,20 @@ END $$;
 --  sarfi normativning shu foizidan kam bo'lsa normativ olinadi.
 INSERT INTO app_settings (key, val) VALUES ('normativ_chegara', '90')
 ON CONFLICT (key) DO NOTHING;
+--  ★ DEKABRDAN NORMATIV YO'Q (zavod qarori, 2026-12). Dekabrdan sarf
+--  to'liq yoziladi: tannarx faqat haqiqiy sarfdan (yoki xarid
+--  narxidan). Sarfi yozilmagan dona «tannarxsiz» bo'lib ko'rinadi —
+--  jim normativ bilan yopilmaydi. Normativ va 90% chegarasi faqat shu
+--  sanadan OLDINGI oylarga (`app_settings.normativ_oxiri`).
+INSERT INTO app_settings (key, val) VALUES ('normativ_oxiri', '2026-12-01')
+ON CONFLICT (key) DO NOTHING;
 DROP VIEW IF EXISTS v_cogs_lines CASCADE;
 CREATE VIEW v_cogs_lines AS
 WITH chegara AS (
       SELECT COALESCE((SELECT NULLIF(val, '')::numeric FROM app_settings
-                        WHERE key = 'normativ_chegara'), 90) / 100 AS k),
+                        WHERE key = 'normativ_chegara'), 90) / 100 AS k,
+             COALESCE((SELECT NULLIF(val, '')::date FROM app_settings
+                        WHERE key = 'normativ_oxiri'), 'infinity'::date) AS oxiri),
     ortacha AS (
       SELECT place_id, material_id,
              SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
@@ -1703,18 +1712,21 @@ WITH chegara AS (
         LEFT JOIN dona d ON d.conveyor_no = u.conveyor_no)
 SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty,
        CASE WHEN q.buy_price IS NOT NULL THEN q.qty * q.buy_price
-            WHEN q.narx IS NOT NULL AND (p.std_cost IS NULL
-                 OR q.narx >= p.std_cost * c.k) THEN q.qty * q.narx
-            WHEN p.std_cost IS NOT NULL  THEN q.qty * p.std_cost END AS amount,
+            WHEN q.narx IS NOT NULL AND (n.std IS NULL
+                 OR q.narx >= n.std * c.k) THEN q.qty * q.narx
+            WHEN n.std IS NOT NULL       THEN q.qty * n.std END AS amount,
        CASE WHEN q.buy_price IS NOT NULL THEN 'xarid'
-            WHEN q.narx IS NOT NULL AND (p.std_cost IS NULL
-                 OR q.narx >= p.std_cost * c.k) THEN 'sarf'
-            WHEN p.std_cost IS NOT NULL  THEN 'normativ'
+            WHEN q.narx IS NOT NULL AND (n.std IS NULL
+                 OR q.narx >= n.std * c.k) THEN 'sarf'
+            WHEN n.std IS NOT NULL       THEN 'normativ'
             ELSE 'yoq' END AS manba,
        --  Haqiqiy sarf (donasi) — normativ olingan qatorda ham turadi:
        --  Narxlar sahifasidagi «haqiqiy o'rtacha» shundan.
        q.narx AS sarf_narx
   FROM qator q JOIN products p ON p.id = q.product_id CROSS JOIN chegara c
+  --  normativ faqat `normativ_oxiri` dan oldingi oylarda
+  CROSS JOIN LATERAL (SELECT CASE WHEN q.pl_month < c.oxiri
+                                  THEN p.std_cost END AS std) n
 UNION ALL
 --  yuk xatiga yozilgan furnitura — o'sha mahsulotning turkumiga
 SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
