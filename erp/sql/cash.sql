@@ -731,6 +731,21 @@ BEGIN
   END IF;
 END $$;
 
+--  ★ INVESTITSIYA — HARAJAT EMAS (zavod qarori, 2026-12). Zavod
+--  qurilishi (showroom) — yillar xizmat qiladigan mulk, oyning harajati
+--  emas. Foyda-zararda u divident kabi FOYDADAN KEYIN turadi:
+--      foyda − divident − investitsiya = qoldiq
+--  Pul oqimida o'zgarishsiz qoladi — pul baribir chiqib ketgan.
+ALTER TABLE expense_items ADD COLUMN IF NOT EXISTS is_invest BOOLEAN NOT NULL DEFAULT false;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM migration_flags WHERE key = 'qurilish-investitsiya') THEN
+    UPDATE expense_items SET is_invest = true
+     WHERE lower(name) = lower('Zavod qurilishi');
+    INSERT INTO migration_flags (key) VALUES ('qurilish-investitsiya');
+  END IF;
+END $$;
+
 -- ───────────────────────────────────── HARAJAT: FOYDA-ZARAR KESIMIDA
 --
 --  To'lov sanasi bo'yicha emas, HISOBOT OYI bo'yicha (`pl_month`):
@@ -741,7 +756,7 @@ SELECT o.pl_month, eg.code AS group_code, eg.name AS group_name, eg.sort AS grou
        ei.id AS item_id, ei.name AS item_name,
        SUM(o.amount_usd)::numeric(16,2) AS amount_usd,
        COUNT(*)::int AS ops,
-       ei.is_dividend, ei.in_pl
+       ei.is_dividend, ei.in_pl, ei.is_invest
   FROM cash_ops o
   JOIN expense_items  ei ON ei.id = o.expense_item_id
   JOIN expense_groups eg ON eg.code = ei.group_code
@@ -750,7 +765,8 @@ SELECT o.pl_month, eg.code AS group_code, eg.name AS group_name, eg.sort AS grou
  --  moddaning O'ZI — «to_kind = expense» bo'lsa ta'minotchiga
  --  to'langan pul hisobotdan yo'qolib ketardi.
  WHERE o.status = 'ok' AND o.expense_item_id IS NOT NULL
- GROUP BY o.pl_month, eg.code, eg.name, eg.sort, ei.id, ei.name, ei.is_dividend, ei.in_pl;
+ GROUP BY o.pl_month, eg.code, eg.name, eg.sort, ei.id, ei.name, ei.is_dividend, ei.in_pl,
+          ei.is_invest;
 
 -- ════════════════════════════════════════════════ FOYDA-ZARAR (P&L)
 --

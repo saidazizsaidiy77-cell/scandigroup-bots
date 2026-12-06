@@ -1773,7 +1773,10 @@ UNION ALL
 --  har joy `kind = 'expense'` ni so'raydi, `<> 'income'` ni emas.
 --  Ta'minotchiga to'lov (`in_pl = false`) bu yerga TUSHMAYDI: material
 --  quyida TANNARX bo'lib keladi (izoh: sql/cash.sql, `in_pl`).
-SELECT e.pl_month, CASE WHEN e.is_dividend THEN 'dividend' ELSE 'expense' END,
+--  Investitsiya (`is_invest`, izoh: sql/cash.sql) — `kind = 'invest'`,
+--  divident kabi foydadan keyin.
+SELECT e.pl_month, CASE WHEN e.is_dividend THEN 'dividend'
+                        WHEN e.is_invest   THEN 'invest' ELSE 'expense' END,
        e.group_code, e.group_name, e.group_sort,
        e.item_id, e.item_name, e.amount_usd, e.ops, 0
   FROM v_expenses e
