@@ -15250,7 +15250,10 @@ test('hisobot katagi: qachon va kimga — ro\'yxat jami katakka teng', async () 
       && r.item_id === r0.item_id && r.mon.slice(0, 7) === m)));
 
   //  Foyda-zarar: har harajat moddasi foyda-zarar oyi bo'yicha.
-  for (const id of [...new Set(pl.filter((r) => r.kind === 'expense').map((r) => r.item_id))]) {
+  //  «Ishbay — tannarxga o'tdi» (item_id yo'q) — kassa hujjati emas,
+  //  ayirma qatori: sahifada bosilmaydi.
+  for (const id of [...new Set(pl.filter((r) => r.kind === 'expense' && r.item_id != null)
+    .map((r) => r.item_id))]) {
     const b = await ops({ basis: 'pl', item_id: id });
     assert.equal(b.jami, yig(pl.filter((r) => r.kind === 'expense' && r.item_id === id)),
       'f-z modda ' + id);
@@ -15436,6 +15439,39 @@ test('foyda-zarar: zavod qurilishi investitsiya — harajat emas, foydadan keyin
   const flow = (await admin('GET', '/api/cash/flow?from=2027-05&to=2027-05')).body.rows;
   assert.ok(flow.some((x) => x.item_id === it.id && Number(x.amount_usd) === 900));
   await admin('PATCH', '/api/cash/ops/' + t.body.id);
+});
+
+test('foyda-zarar: ishbay tannarxda, maosh harajatidan ayiriladi', async () => {
+  const { db } = require('../db');
+  const kat = (await admin('GET', '/api/catalog')).body;
+  const penal = kat.products.find((p) => p.group_code === 'PENAL');
+  const u = (await admin('POST', '/api/units/', { items: [
+    { product_id: penal.id, qty: 2, color: 'Oq', unit_price: 300,
+      is_opening: true, fg_on: '2033-01-05' }] })).body.created[0];
+  await db.query(`UPDATE production_units SET status = 'shipped', ship_on = '2033-02-05'
+                   WHERE id = $1`, [u.id]);
+  const sec = (await H.id(`SELECT id FROM sections ORDER BY id LIMIT 1`)).id;
+  const w = (await H.id(`SELECT id FROM workers ORDER BY id LIMIT 1`)).id;
+  await db.query(`INSERT INTO piece_work (conveyor_no, product_id, section_id, worker_id,
+                    qty, rate, work_date) VALUES ($1, $2, $3, $4, 2, 3.8, '2033-01-20')`,
+    [u.conveyor_no, penal.id, sec, w]);
+  const pl = async (m) => (await admin('GET', `/api/cash/pl?from=${m}&to=${m}`)).body.rows;
+  const sum = (rows, k) => rows.filter((x) => x.kind === k)
+    .reduce((a, x) => a + Number(x.amount_usd), 0);
+  //  Ish yanvarda bajarildi: yanvar maosh harajatidan ayiriladi.
+  const yan = await pl('2033-01');
+  const ay = yan.find((x) => x.kind === 'expense' && x.item_name === 'Ishbay — tannarxga o\'tdi');
+  assert.ok(ay, 'ayirma qatori');
+  assert.equal(Number(ay.amount_usd), -7.6);
+  assert.equal(ay.group_code, 'MAOSH');
+  //  Mahsulot fevralda chiqdi: fevral tannarxida ishbay bor.
+  assert.equal(Math.round(sum(await pl('2033-02'), 'cogs') * 100), 760, '2 × 3,8 $');
+  //  Normativ davrida (chegaradan oldin) ishbay tannarxga ham, ayirmaga ham kirmaydi.
+  await db.query(`UPDATE app_settings SET val = '2099-01-01' WHERE key = 'normativ_oxiri'`);
+  assert.equal(sum(await pl('2033-02'), 'cogs'), 0);
+  assert.ok(!(await pl('2033-01')).some((x) => x.item_name === 'Ishbay — tannarxga o\'tdi'));
+  await db.query(`UPDATE app_settings SET val = '2026-12-01' WHERE key = 'normativ_oxiri'`);
+  await db.query(`DELETE FROM piece_work WHERE conveyor_no = $1`, [u.conveyor_no]);
 });
 
 test('yakun', async () => {

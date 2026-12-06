@@ -1697,6 +1697,14 @@ WITH chegara AS (
     dona AS (
       SELECT r.conveyor_no, r.summa / NULLIF(s.soni, 0) AS narx
         FROM raqam r JOIN soni s USING (conveyor_no)),
+    --  ★ ISHBAY TANNARXDA (zavod qarori, 2026-12; `normativ_oxiri` dan).
+    --  Formula: xom ashyo + sotib olingan mahsulot + furnitura + ishbay.
+    --  Ishbay konverini biladi (`piece_work.conveyor_no`) — xom ashyo
+    --  kabi raqamning chiqqan donasiga bo'linadi.
+    ishbay AS (
+      SELECT p.conveyor_no, SUM(p.amount) / NULLIF(s.soni, 0) AS narx
+        FROM piece_work p JOIN soni s USING (conveyor_no)
+       GROUP BY p.conveyor_no, s.soni),
     qator AS (
       SELECT date_trunc('month', u.ship_on)::date AS pl_month, u.product_id,
              u.conveyor_no, u.qty::numeric AS qty, u.buy_price, d.narx, u.order_no
@@ -1742,6 +1750,11 @@ SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty, q.order_no,
        GROUP BY 1, 2)
 SELECT pl_month, product_id, conveyor_no, qty, amount, manba, sarf_narx
   FROM asosiy
+UNION ALL
+--  ishbay — chiqqan (qaytgan) donaning ulushi, dekabrdan
+SELECT q.pl_month, q.product_id, q.conveyor_no, NULL, q.qty * i.narx, 'ishbay', NULL
+  FROM qator q JOIN ishbay i USING (conveyor_no) CROSS JOIN chegara c
+ WHERE q.pl_month >= c.oxiri AND q.buy_price IS NULL
 UNION ALL
 --  yuk xatiga yozilgan furnitura — o'sha mahsulotning turkumiga
 SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
@@ -1809,6 +1822,21 @@ SELECT e.pl_month, CASE WHEN e.is_dividend THEN 'dividend'
        e.item_id, e.item_name, e.amount_usd, e.ops, 0
   FROM v_expenses e
  WHERE e.in_pl
+UNION ALL
+--  ★ ISHBAY TANNARXGA O'TDI — XARAJATDAN AYIRILADI (zavod qarori,
+--  2026-12). Ishbay kassadan «Oylik ...» bo'lib to'lanadi va harajatga
+--  tushadi; tannarx ham uni oladi (`v_cogs_lines`, manba `ishbay`).
+--  Ikki marta bo'lmasin: ish BAJARILGAN oyda hisoblangan ishbay
+--  maosh harajatidan ayiriladi. Bajarilib hali chiqmagan mahsulotning
+--  ishbayi — tugallanmagan ish (zaxira), chiqqan oyida tannarx bo'ladi.
+SELECT date_trunc('month', pw.work_date)::date, 'expense', eg.code, eg.name, eg.sort,
+       NULL::int, 'Ishbay — tannarxga o''tdi'::text,
+       -SUM(pw.amount)::numeric(16,2), COUNT(*)::int, 999
+  FROM piece_work pw
+  JOIN expense_groups eg ON eg.code = 'MAOSH'
+ WHERE pw.work_date >= COALESCE((SELECT NULLIF(val, '')::date FROM app_settings
+                                  WHERE key = 'normativ_oxiri'), 'infinity'::date)
+ GROUP BY 1, eg.code, eg.name, eg.sort
 UNION ALL
 --  ★ TANNARX — CHIQIB KETGAN MAHSULOTNING MATERIALI (zavod qarori,
 --  2026-11; `kind = 'cogs'`). Savdo bilan BIR XIL o'q: mahsulot chiqqan

@@ -284,7 +284,7 @@ function draw() {
             uning ostida: savdo · harajat · foyda uchtasi ham bir xil
             o'qiladi. -->
       ${qator(`<span class="muted" style="margin-right:6px">${
-          ochiq.has('TANNARX') ? '&minus;' : '+'}</span><b>Tannarx</b> — chiqqan mahsulotning materiali va furniturasi`,
+          ochiq.has('TANNARX') ? '&minus;' : '+'}</span><b>Tannarx</b> — chiqqan mahsulotning materiali, furniturasi va ishbayi`,
         cogs, '', ` onclick="toggle('TANNARX')" style="cursor:pointer"`)}
       ${ochiq.has('TANNARX') ? tan.map(t =>
         qator(`<span style="padding-left:22px" class="muted">${esc(t.name)}</span>${ESKI[t.name] && App.can('sales.fix')
@@ -311,7 +311,8 @@ function draw() {
           by, '', ` onclick="toggle('${g.code}')" style="cursor:pointer"`)
           + (ochiq.has(g.code) ? g.items.map(it =>
               qator(`<span style="padding-left:22px" class="muted">${esc(it.name)}</span>`,
-                    it.by, '', '', { item_id: it.id, sarlavha: it.name })).join('') : '');
+                    it.by, '', '', it.id == null ? null
+                      : { item_id: it.id, sarlavha: it.name })).join('') : '');
       }).join('')}
       ${qator('<b>FOYDA</b>', foyda)}
       ${qator('<span class="muted">− Divident</span>', div)}
@@ -322,7 +323,8 @@ function draw() {
     <p class="muted" style="font-size:12px;margin-top:12px">
       Savdo va tannarx chiqib ketgan mahsulotdan, harajat hisobot oyi bo'yicha.
       Tannarx — konverga yozilgan xom ashyo sarfi, yuk xatiga berilgan
-      furnitura va sotib olingan mahsulot narxi, mahsulotning turkumi
+      furnitura, sotib olingan mahsulot narxi va (dekabrdan) konverning
+      ishbayi — u maosh harajatidan ayiriladi, mahsulotning turkumi
       bo'yicha; noyabrgacha sarfi yozilmagan konverga — katalogdagi normativ
       tannarx (Narxlar sahifasi), dekabrdan normativ yo'q — sarfi yozilmagan
       dona «tannarxsiz» bo'lib ko'rinadi; ish haqi harajatda. Ta'minotchiga to'lov bu
