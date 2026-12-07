@@ -494,6 +494,11 @@ function mahDraw() {
   //  Jami qatorida — ko'rinib turgan qatorlardagi BARCHA tannarxsiz
   //  konverlar, takrorsiz: hammasini bir joydan ko'chirib olish uchun.
   const jKonver = [...new Set(rows.flatMap(r => r.yoq_konver || []))].sort();
+  //  Har mahsulot ostida — uning BARCHA konverlari; tannarxsizi qizil.
+  const konverQ = (r) => (r.konverlar || []).length
+    ? `<div style="font-size:11px" class="muted">Konver: ${r.konverlar.map(k =>
+        (r.yoq_konver || []).includes(k) ? `<span style="color:var(--bad)">${esc(k)}</span>` : esc(k))
+        .join(', ')}</div>` : '';
   const fz = (v) => v == null ? '<span class="muted">&mdash;</span>'
     : `<span${v < 0 ? ' style="color:var(--bad)"' : ''}>${v.toFixed(1).replace('.', ',')}%</span>`;
   const th = (key, nom, num) => `<th class="${num ? 'num' : ''}" style="cursor:pointer"
@@ -504,8 +509,7 @@ function mahDraw() {
       ${th('yalpi', 'Yalpi foyda, $', 1)}${th('marja', 'Marja, %', 1)}</tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td><b>${esc(r.name)}</b>${r.size_label ? ` <span class="muted">· ${esc(r.size_label)}</span>` : ''}
-        ${r.yoq ? `<div style="font-size:11px;color:var(--bad)">${mahF(r.yoq)} ${esc(r.uom)} tannarxsiz — foyda yuqori ko'rinadi${
-          (r.yoq_konver || []).length ? `<br>Konver: ${r.yoq_konver.map(esc).join(', ')}` : ''}</div>` : ''}</td>
+        ${r.yoq ? `<div style="font-size:11px;color:var(--bad)">${mahF(r.yoq)} ${esc(r.uom)} tannarxsiz — foyda yuqori ko'rinadi</div>` : ''}${konverQ(r)}</td>
       <td class="muted">${esc(r.group_name)}</td>
       <td class="num">${mahF(r.qty)} <span class="muted">${esc(r.uom)}</span></td>
       <td class="num">${son(r.savdo)}</td>

@@ -14531,6 +14531,12 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
   const mp5 = (await admin('GET', '/api/cash/pl/products?from=2032-05&to=2032-05')).body.rows
     .find((r) => r.product_id === penal.id);
   assert.deepEqual(mp5.yoq_konver, [u2.conveyor_no]);
+  assert.ok(mp5.konverlar.includes(u2.conveyor_no));
+  //  Tannarxi bor konver ham ro'yxatda
+  const mp4 = (await admin('GET', '/api/cash/pl/products?from=2032-04&to=2032-04')).body.rows
+    .find((r) => r.product_id === penal.id);
+  assert.deepEqual(mp4.konverlar, [u.conveyor_no]);
+  assert.deepEqual(mp4.yoq_konver, []);
   assert.equal((await admin('PATCH', '/api/catalog/products/' + penal.id,
     { std_cost: 50 })).status, 200);
   m5 = await pl5();

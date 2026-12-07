@@ -1497,7 +1497,10 @@ router.get('/pl/products', need(...READ), wrap(async (req, res) => {
               --  Qaysi konverlar tannarxsiz: sarfini topib yozish uchun
               --  raqam kerak, son yetmaydi.
               ARRAY_AGG(DISTINCT conveyor_no ORDER BY conveyor_no)
-                FILTER (WHERE manba = 'yoq') AS yoq_konver
+                FILTER (WHERE manba = 'yoq') AS yoq_konver,
+              --  Hammasi — tannarxi borini ham tekshirish uchun
+              ARRAY_AGG(DISTINCT conveyor_no ORDER BY conveyor_no)
+                FILTER (WHERE conveyor_no IS NOT NULL) AS konverlar
          FROM v_cogs_lines
         WHERE pl_month >= $1 AND pl_month <= $2
         GROUP BY 1)
@@ -1507,7 +1510,8 @@ router.get('/pl/products', need(...READ), wrap(async (req, res) => {
             COALESCE(s.savdo, 0)::numeric(16,2) AS savdo,
             COALESCE(c.tannarx, 0)::numeric(16,2) AS tannarx,
             COALESCE(c.yoq, 0)::numeric AS yoq,
-            COALESCE(c.yoq_konver, '{}') AS yoq_konver
+            COALESCE(c.yoq_konver, '{}') AS yoq_konver,
+            COALESCE(c.konverlar, '{}') AS konverlar
        FROM s FULL JOIN c USING (product_id)
        JOIN products p            ON p.id = COALESCE(s.product_id, c.product_id)
        JOIN product_groups g      ON g.id = p.group_id
