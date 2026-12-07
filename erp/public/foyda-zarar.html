@@ -477,6 +477,8 @@ function mahDraw() {
   const rows = mah.map(r => ({ ...r, savdo: Number(r.savdo), tannarx: Number(r.tannarx),
       qty: Number(r.qty), yoq: Number(r.yoq) }))
     .map(r => ({ ...r, yalpi: r.savdo - r.tannarx,
+      //  Bitta dona/komplektga: o'rtacha sotuv narxi va o'rtacha tannarx
+      dnarx: r.qty ? r.savdo / r.qty : null, dtan: r.qty ? r.tannarx / r.qty : null,
       marja: r.savdo ? (r.savdo - r.tannarx) / r.savdo * 100 : null }))
     .filter(r => (!mahT || r.turkum === mahT) && (!q
       || [r.name, r.size_label, r.group_name, r.turkum].some(x => String(x || '').toLowerCase().includes(q))));
@@ -505,6 +507,7 @@ function mahDraw() {
     onclick="mahSort('${key}')">${nom}${mahS.k === key ? (mahS.d > 0 ? ' ↑' : ' ↓') : ''}</th>`;
   $('mahBody').innerHTML = `<div class="tbox"><table>
     <thead><tr>${th('name', 'Mahsulot')}${th('group_name', 'Turi')}${th('qty', 'Sotildi', 1)}
+      ${th('dnarx', '1 tasi sotuv, $', 1)}${th('dtan', '1 tasi tannarx, $', 1)}
       ${th('savdo', 'Savdo, $', 1)}${th('tannarx', 'Tannarx, $', 1)}
       ${th('yalpi', 'Yalpi foyda, $', 1)}${th('marja', 'Marja, %', 1)}</tr></thead>
     <tbody>${rows.map(r => `<tr>
@@ -512,6 +515,8 @@ function mahDraw() {
         ${r.yoq ? `<div style="font-size:11px;color:var(--bad)">${mahF(r.yoq)} ${esc(r.uom)} tannarxsiz — foyda yuqori ko'rinadi</div>` : ''}${konverQ(r)}</td>
       <td class="muted">${esc(r.group_name)}</td>
       <td class="num">${mahF(r.qty)} <span class="muted">${esc(r.uom)}</span></td>
+      <td class="num">${r.dnarx == null ? '<span class="muted">&mdash;</span>' : son(r.dnarx)}</td>
+      <td class="num">${r.dtan == null ? '<span class="muted">&mdash;</span>' : son(r.dtan)}</td>
       <td class="num">${son(r.savdo)}</td>
       <td class="num">${son(r.tannarx)}</td>
       <td class="num"><b>${son(r.yalpi)}</b></td>
@@ -519,14 +524,15 @@ function mahDraw() {
       <tr><td><b>Jami</b> <span class="muted">· ${rows.length} ta mahsulot</span>
         ${J.yoq ? `<div style="font-size:11px;color:var(--bad)">${mahF(J.yoq)} dona/komplekt tannarxsiz${
           jKonver.length ? `<br>Konver: ${jKonver.map(esc).join(', ')}` : ''}</div>` : ''}</td>
-        <td></td><td></td>
+        <td></td><td></td><td></td><td></td>
         <td class="num"><b>${usd(J.savdo)}</b></td><td class="num"><b>${usd(J.tannarx)}</b></td>
         <td class="num"><b>${son(J.savdo - J.tannarx)}</b></td>
         <td class="num"><b>${fz(J.savdo ? (J.savdo - J.tannarx) / J.savdo * 100 : null)}</b></td></tr>
     </tbody></table></div>
     <p class="muted" style="font-size:12px;margin-top:8px">Tepadagi oraliq bo'yicha. Sarlavha bosilsa
       saralanadi. Tannarxsiz donasi bor mahsulotda marja haqiqatdan yuqori — avval normativ
-      tannarxni yozing. Ish haqi va harajat bu yerda yo'q: bu YALPI foyda.</p>`;
+      tannarxni yozing. Ish haqi va harajat bu yerda yo'q: bu YALPI foyda.
+      «1 tasi» — oraliqdagi o'rtacha: savdo yoki tannarx sotilgan soniga bo'lingan.</p>`;
 }
 
 async function load() {
