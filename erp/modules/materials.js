@@ -166,6 +166,67 @@ router.get('/', need(...VIEW), wrap(async (req, res) => {
   res.json({ rows });
 }));
 
+// ═══════════════════════════════════════════ MATERIAL TURKUMLARI
+//
+//  ★ TURKUM SAYTDAN QO'SHILADI (zavod qarori, 2026-12). Ro'yxat
+//  ilgari faqat kodda edi va yangi tur kelsa dasturchini kutardi.
+//  Kod (`code`) nomdan O'ZI yasaladi va keyin o'zgarmaydi: materiallar
+//  unga bog'langan. Nomi o'zgartiriladi, keraksizi YASHIRILADI —
+//  o'chirilmaydi (eski materiallar o'sha turkumda turibdi).
+router.get('/categories', need(...VIEW), wrap(async (_req, res) => {
+  const { rows } = await db.query(
+    `SELECT c.code, c.name, c.sort, c.active,
+            (SELECT COUNT(*) FROM materials m WHERE m.category = c.code)::int AS soni
+       FROM material_categories c ORDER BY c.active DESC, c.sort, c.name`);
+  res.json({ rows });
+}));
+
+const turkumKod = (nom) => nom.toUpperCase()
+  .replace(/[ʻʼ'`‘’]/g, '').replace(/[^A-Z0-9]+/g, '_')
+  .replace(/^_+|_+$/g, '').slice(0, 20) || 'T';
+
+router.post('/categories', need(...MANAGE), wrap(async (req, res) => {
+  const name = trim(req.body.name);
+  if (!name) return res.status(400).json({ error: 'Turkum nomi kiritilmagan' });
+  const bor = (await db.query(
+    `SELECT code FROM material_categories WHERE lower(name) = lower($1)`, [name])).rows[0];
+  if (bor) return res.status(400).json({ error: `«${name}» turkumi allaqachon bor` });
+  const asos = turkumKod(name);
+  let code = asos;
+  for (let i = 2; (await db.query(
+    `SELECT 1 FROM material_categories WHERE code = $1`, [code])).rowCount; i++)
+    code = asos.slice(0, 17) + '_' + i;
+  //  Yangisi «Boshqa» (99) dan oldin, oxirgi oddiy turkumdan keyin.
+  const sort = (await db.query(
+    `SELECT COALESCE(MAX(sort) FILTER (WHERE sort < 99), 0) + 1 AS s
+       FROM material_categories`)).rows[0].s;
+  await db.query(`INSERT INTO material_categories (code, name, sort) VALUES ($1, $2, $3)`,
+    [code, name, Math.min(sort, 98)]);
+  await audit(req, { module: 'materials', action: 'category-create',
+                     entity: 'material_categories', payload: { code, name } });
+  res.json({ code });
+}));
+
+router.patch('/categories/:code', need(...MANAGE), wrap(async (req, res) => {
+  const code = String(req.params.code);
+  const old = (await db.query(`SELECT * FROM material_categories WHERE code = $1`, [code])).rows[0];
+  if (!old) return res.status(404).json({ error: 'Turkum topilmadi' });
+  const name = 'name' in req.body ? trim(req.body.name) : old.name;
+  if (!name) return res.status(400).json({ error: 'Turkum nomi kiritilmagan' });
+  const active = 'active' in req.body ? req.body.active === true : old.active;
+  const bor = (await db.query(
+    `SELECT 1 FROM material_categories WHERE lower(name) = lower($1) AND code <> $2`,
+    [name, code])).rowCount;
+  if (bor) return res.status(400).json({ error: `«${name}» turkumi allaqachon bor` });
+  await db.query(`UPDATE material_categories SET name = $2, active = $3 WHERE code = $1`,
+    [code, name, active]);
+  await audit(req, { module: 'materials', action: 'category-update',
+                     entity: 'material_categories',
+                     payload: { code, edi: { name: old.name, active: old.active },
+                                endi: { name, active } } });
+  res.json({ ok: true });
+}));
+
 //  Bitta material qo'lda qo'shiladi — ro'yxat fayldan yuklanadi,
 //  lekin ertaga bitta yangi material kelsa fayl yasab o'tirmasin.
 router.post('/', need(...MANAGE), wrap(async (req, res) => {
