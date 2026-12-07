@@ -9,7 +9,21 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
 <script src="/tafsilot.js"></script>
-<style>td.bos{cursor:pointer} td.bos:hover{background:var(--surface-2);text-decoration:underline}</style>
+<style>td.bos{cursor:pointer} td.bos:hover{background:var(--surface-2);text-decoration:underline}
+/* ★ O'QISH OSON (zavod qarori, 2026-12): asosiy ko'rsatkichlar raqami
+   bilan QALIN va fonli, harajat guruhlari QALIN KURSIV, natija
+   (FOYDA, Qoldiq) — eng ko'zga tashlanadigan. */
+tr.asosiy td{font-weight:700;color:var(--text);background:var(--surface-2)}
+tr.guruh td:first-child{font-weight:700;font-style:italic}
+tr.natija td{font-weight:800;font-size:15px;border-top:2px solid var(--line)}
+/* Chop etishda ham bilinib tursin: fon kulrang, natija qora chiziq bilan. */
+@media print{
+  tr.asosiy td{background:#e9e9e9!important;font-weight:700!important;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact}
+  tr.guruh td:first-child{font-weight:700!important;font-style:italic!important}
+  tr.natija td{font-size:10.5px;font-weight:800!important;border-top:1.5px solid #000!important}
+}
+</style>
 </head>
 <body>
 
@@ -176,7 +190,7 @@ function draw() {
     const ti = ms.reduce((a, m) => a + (den[m] || 0), 0);
     const td = (x, y, b) => `<td class="num">${b ? '<b>' : ''}${y && x < 0
       ? `<span style="color:var(--bad)">${fz(x, y)}</span>` : fz(x, y)}${b ? '</b>' : ''}</td>`;
-    return `<tr${bosh || ''}><td>${nom}</td>
+    return `<tr class="asosiy"${bosh || ''}><td>${nom}</td>
       ${ms.map(m => td(by[m] || 0, den[m] || 0)).join('')}${td(t, ti, true)}</tr>`;
   };
   //  ★ BOSILSA TURI BO'YICHA: savdo va tannarx ikkalasi ham savdo
@@ -271,7 +285,7 @@ function draw() {
             o'ylardi. -->
       ${qator(`<span class="muted" style="margin-right:6px">${
           ochiq.has('SOTUV') ? '&minus;' : '+'}</span><b>Savdo</b> — chiqib ketgan mahsulot`,
-        inc, '', ` onclick="toggle('SOTUV')" style="cursor:pointer"`)}
+        inc, 'asosiy', ` onclick="toggle('SOTUV')" style="cursor:pointer"`)}
       ${ochiq.has('SOTUV') ? tur.map(t =>
         qator(`<span style="padding-left:22px" class="muted">${esc(t.name)}</span>`,
               t.by, '', ` data-t="${esc(t.name)}" onclick="mahTur(this.dataset.t)" style="cursor:pointer" title="Mahsulotlarini ko'rish"`)).join('') : ''}
@@ -285,7 +299,7 @@ function draw() {
             o'qiladi. -->
       ${qator(`<span class="muted" style="margin-right:6px">${
           ochiq.has('TANNARX') ? '&minus;' : '+'}</span><b>Tannarx</b> — chiqqan mahsulotning materiali, furniturasi va ishbayi`,
-        cogs, '', ` onclick="toggle('TANNARX')" style="cursor:pointer"`)}
+        cogs, 'asosiy', ` onclick="toggle('TANNARX')" style="cursor:pointer"`)}
       ${ochiq.has('TANNARX') ? tan.map(t =>
         qator(`<span style="padding-left:22px" class="muted">${esc(t.name)}</span>${ESKI[t.name] && App.can('sales.fix')
           ? ` <button class="ic no-print" style="font-size:11px;padding:2px 8px;margin-left:6px"
@@ -294,13 +308,13 @@ function draw() {
               t.by, '', ` data-t="${esc(t.name)}" onclick="mahTur(this.dataset.t)" style="cursor:pointer" title="Mahsulotlarini ko'rish"`)).join('') + manbaQator() : ''}
       ${qator(`<span class="muted" style="margin-right:6px">${
           ochiq.has('YALPI') ? '&minus;' : '+'}</span><b>Yalpi foyda</b>`,
-        yalpi, '', ` onclick="toggle('YALPI')" style="cursor:pointer"`)}
+        yalpi, 'asosiy', ` onclick="toggle('YALPI')" style="cursor:pointer"`)}
       ${ochiq.has('YALPI') ? turYalpi() : ''}
       ${foiz(`<span class="muted" style="margin-right:6px">${
           ochiq.has('MARJA') ? '&minus;' : '+'}</span><b>Yalpi marja, %</b>`,
         yalpi, inc, ` onclick="toggle('MARJA')" style="cursor:pointer"`)}
       ${ochiq.has('MARJA') ? turMarja() : ''}
-      ${qator('<b>Jami harajat</b>', exp)}
+      ${qator('<b>Jami harajat</b>', exp, 'asosiy')}
       ${guruh.map((g, i) => {
         const by = {};
         g.items.forEach(it => ms.forEach(m => {
@@ -308,17 +322,17 @@ function draw() {
         }));
         return qator(`<span class="muted" style="margin-right:6px">${
             ochiq.has(g.code) ? '&minus;' : '+'}</span>${esc(g.name)}`,
-          by, '', ` onclick="toggle('${g.code}')" style="cursor:pointer"`)
+          by, 'guruh', ` onclick="toggle('${g.code}')" style="cursor:pointer"`)
           + (ochiq.has(g.code) ? g.items.map(it =>
               qator(`<span style="padding-left:22px" class="muted">${esc(it.name)}</span>`,
                     it.by, '', '', it.id == null ? null
                       : { item_id: it.id, sarlavha: it.name })).join('') : '');
       }).join('')}
-      ${qator('<b>FOYDA</b>', foyda)}
+      ${qator('<b>FOYDA</b>', foyda, 'asosiy natija')}
       ${qator('<span class="muted">− Divident</span>', div)}
       ${invM.map(it => qator(`<span class="muted">− Investitsiya: ${esc(it.name)}</span>`,
           it.by, '', '', { item_id: it.id, sarlavha: it.name })).join('')}
-      ${qator('<b>Qoldiq</b>', qoldi)}
+      ${qator('<b>Qoldiq</b>', qoldi, 'asosiy natija')}
     </tbody></table></div>
     <p class="muted" style="font-size:12px;margin-top:12px">
       Savdo va tannarx chiqib ketgan mahsulotdan, harajat hisobot oyi bo'yicha.
