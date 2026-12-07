@@ -15517,6 +15517,37 @@ test('sofa-pufik: narxi SP ichida — sotuv narxi doim 0, mijoz qarziga qo\'shil
   await db.query(`UPDATE production_units SET status = 'cancelled' WHERE id = $1`, [u.id]);
 });
 
+test('material turkumlari: saytdan qo\'shiladi, nomi o\'zgaradi, yashiriladi', async () => {
+  const q = await admin('POST', '/api/materials/categories', { name: "Metall profil" });
+  assert.equal(q.status, 200, q.text);
+  assert.equal(q.body.code, 'METALL_PROFIL');
+  //  Takror nom rad etiladi.
+  assert.equal((await admin('POST', '/api/materials/categories',
+    { name: 'metall profil' })).status, 400);
+  //  Ro'yxatda (Boshqa dan oldin) va material shu turkumga yoziladi.
+  let ref = (await admin('GET', '/api/materials/ref')).body;
+  const i = ref.categories.findIndex((c) => c.code === 'METALL_PROFIL');
+  assert.ok(i >= 0 && i < ref.categories.findIndex((c) => c.code === 'BOSHQA'));
+  const m = await admin('POST', '/api/materials',
+    { name: 'Turkum sinov truba', uom: ref.uoms[0].code, category: 'METALL_PROFIL' });
+  assert.equal(m.status, 200, m.text);
+  //  Nomi o'zgaradi, kodi qoladi.
+  assert.equal((await admin('PATCH', '/api/materials/categories/METALL_PROFIL',
+    { name: 'Metall' })).status, 200);
+  const l = (await admin('GET', '/api/materials/categories')).body.rows
+    .find((c) => c.code === 'METALL_PROFIL');
+  assert.equal(l.name, 'Metall');
+  assert.equal(l.soni, 1);
+  //  Yashiriladi: ro'yxatdan tushadi, material o'z turkumida qoladi.
+  assert.equal((await admin('PATCH', '/api/materials/categories/METALL_PROFIL',
+    { active: false })).status, 200);
+  ref = (await admin('GET', '/api/materials/ref')).body;
+  assert.ok(!ref.categories.some((c) => c.code === 'METALL_PROFIL'));
+  //  Ko'ruvchi qo'sha olmaydi.
+  const ku = H.api(base, await H.sessionFor('Korpus ustasi'));
+  assert.equal((await ku('POST', '/api/materials/categories', { name: 'X' })).status, 403);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();
