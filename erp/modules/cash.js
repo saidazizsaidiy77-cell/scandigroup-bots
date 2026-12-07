@@ -1579,6 +1579,18 @@ router.get('/report-ops', need(...READ), wrap(async (req, res) => {
       ORDER BY o.op_date, o.id
       LIMIT 3000`,
     [pl, from, to, item == null ? null : String(item), dir, side]);
+  //  ★ Tsex oyligidan ayirilgan ishbay (izoh: sql/materials.sql,
+  //  `v_ishbay_maosh`) — kassa hujjati emas, lekin katak raqamining
+  //  bir qismi: ro'yxat jami katakka teng bo'lsin.
+  if (pl && item !== 'none') {
+    const ib = await db.query(
+      `SELECT pl_month, summa FROM v_ishbay_maosh
+        WHERE item_id = $1 AND pl_month BETWEEN $2 AND $3 ORDER BY 1`, [item, from, to]);
+    ib.rows.forEach((x) => rows.push({ id: null, doc_no: '', op_date: x.pl_month,
+      pl_month: x.pl_month, currency: 'USD', amount: -Number(x.summa),
+      amount_usd: -Number(x.summa), note: 'Ishbay — tannarxga o\'tdi (ish bajarilgan oy)',
+      from_name: '', to_name: '', staff_name: null, expense_item: '', created_by_name: '' }));
+  }
   const jami = rows.reduce((a, r) => a + Number(r.amount_usd || 0), 0);
   res.json({ rows, jami: Number(jami.toFixed(2)), cheklangan: rows.length === 3000 });
 }));
