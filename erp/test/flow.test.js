@@ -15518,7 +15518,22 @@ test('sofa-pufik: narxi SP ichida — sotuv narxi doim 0, mijoz qarziga qo\'shil
   const pr = (await admin('GET', '/api/sales/products')).body.rows.find((r) => r.id === pf.id);
   assert.equal(Number(pr.price), 0);
   assert.equal(pr.narx_toplamda, true);
-  await db.query(`UPDATE production_units SET status = 'cancelled' WHERE id = $1`, [u.id]);
+  //  ★ BOSHLANG'ICH QOLDIQDAGI PUFIK — xarid narxi yozilmagan, tannarxi
+  //  o'sha mahsulotning OXIRGI xarid narxidan («tannarxsiz» emas).
+  const k = (await admin('POST', '/api/units/', { items: [
+    { product_id: pf.id, qty: 1, color: '', is_opening: true, fg_on: '2033-02-01' }] }))
+    .body.created[0];
+  await db.query(`UPDATE production_units SET buy_price = 35 WHERE id = $1`, [k.id]);
+  await db.query(`UPDATE production_units SET status = 'shipped', ship_on = '2033-03-10'
+                   WHERE id = $1`, [u.id]);
+  const cl = await db.query(`SELECT manba, amount FROM v_cogs_lines
+                              WHERE conveyor_no = $1 AND manba IN ('xarid', 'yoq')`,
+    [u.conveyor_no]);
+  assert.equal(cl.rows.length, 1);
+  assert.equal(cl.rows[0].manba, 'xarid');
+  assert.equal(Number(cl.rows[0].amount), 35);
+  await db.query(`UPDATE production_units SET status = 'cancelled' WHERE id = ANY($1)`,
+    [[u.id, k.id]]);
 });
 
 test('material turkumlari: saytdan qo\'shiladi, nomi o\'zgaradi, yashiriladi', async () => {
