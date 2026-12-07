@@ -15488,6 +15488,35 @@ test('foyda-zarar: ishbay tannarxda, maosh harajatidan ayiriladi', async () => {
   await db.query(`DELETE FROM piece_work WHERE conveyor_no = $1`, [u.conveyor_no]);
 });
 
+test('sofa-pufik: narxi SP ichida — sotuv narxi doim 0, mijoz qarziga qo\'shilmaydi', async () => {
+  const { db } = require('../db');
+  const pf = await H.id(`SELECT p.id, g.narx_toplamda FROM products p
+    JOIN product_groups g ON g.id = p.group_id WHERE g.code = 'PUFIK' LIMIT 1`);
+  assert.equal(pf.narx_toplamda, true);
+  //  Konverga narx yozilsa ham 0 bo'ladi (har yo'l — baza qoidasi).
+  const u = (await admin('POST', '/api/units/', { items: [
+    { product_id: pf.id, qty: 1, color: '', unit_price: 80,
+      is_opening: true, fg_on: '2033-03-01' }] })).body.created[0];
+  assert.equal(Number((await H.id(`SELECT unit_price FROM production_units WHERE id = $1`,
+    [u.id])).unit_price), 0);
+  await db.query(`UPDATE production_units SET unit_price = 120 WHERE id = $1`, [u.id]);
+  assert.equal(Number((await H.id(`SELECT unit_price FROM production_units WHERE id = $1`,
+    [u.id])).unit_price), 0, 'keyin yozilsa ham 0');
+  //  Buyurtma qatori: narx 0, chegara yo'q (chegirma kutmaydi).
+  const mij = (await admin('POST', '/api/units/customers',
+    { name: 'Pufik sinov mijozi', region: 'Toshkent' })).body;
+  const z = (await admin('POST', '/api/sales/orders', { customer_id: mij.id, ship_to: 'ZAVOD',
+    items: [{ product_id: pf.id, qty: 1, unit_price: 90 }] })).body;
+  const q = (await admin('GET', '/api/sales/orders/' + z.id)).body;
+  assert.equal(Number(q.items[0].unit_price), 0);
+  assert.equal(q.items[0].price_floor, null);
+  //  Savdo ro'yxatida narx 0 — sahifa 0 ni o'zi qo'yadi.
+  const pr = (await admin('GET', '/api/sales/products')).body.rows.find((r) => r.id === pf.id);
+  assert.equal(Number(pr.price), 0);
+  assert.equal(pr.narx_toplamda, true);
+  await db.query(`UPDATE production_units SET status = 'cancelled' WHERE id = $1`, [u.id]);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

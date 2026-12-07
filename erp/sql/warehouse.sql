@@ -733,6 +733,52 @@ SELECT 'PUFIK', 'Sofa-pufik', g.id, NULL
   FROM product_groups g WHERE g.code = 'PUFIK'
 ON CONFLICT (sku) DO NOTHING;
 
+--  ★ NARXI TO'PLAM ICHIDA (zavod qarori, 2026-12). Sofa-pufik faqat
+--  Monaco SP va Versace SP bilan beriladi va uning puli SP narxiga
+--  allaqachon kiritilgan: mijozga alohida sotilmaydi. Ilgari yuk
+--  xatidagi qator bo'sh qolsa ham konverning o'z narxi mijoz qarziga
+--  tushib ketardi. Endi bunday guruhning SOTUV narxi har doim 0 —
+--  qarz va savdo faqat SP dan. XARID narxi (`buy_price`) tannarxda
+--  qoladi, ta'minotchi bilan hisob alohida (kirim → qarz → kassa).
+--  Qoida BAZADA (trigger): konver narxini yozadigan har yo'l
+--  (buyurtma, yuk xati, tuzatish) uni chetlab o'tolmaydi.
+ALTER TABLE product_groups ADD COLUMN IF NOT EXISTS narx_toplamda BOOLEAN NOT NULL DEFAULT false;
+
+CREATE OR REPLACE FUNCTION narx_toplamda_nol() RETURNS trigger AS $f$
+BEGIN
+  IF NEW.unit_price IS DISTINCT FROM 0 AND EXISTS (
+       SELECT 1 FROM products p JOIN product_groups g ON g.id = p.group_id
+        WHERE p.id = NEW.product_id AND g.narx_toplamda) THEN
+    NEW.unit_price := 0;
+  END IF;
+  RETURN NEW;
+END $f$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS narx_toplamda_unit ON production_units;
+CREATE TRIGGER narx_toplamda_unit BEFORE INSERT OR UPDATE OF unit_price, product_id
+  ON production_units FOR EACH ROW EXECUTE FUNCTION narx_toplamda_nol();
+DROP TRIGGER IF EXISTS narx_toplamda_item ON order_items;
+CREATE TRIGGER narx_toplamda_item BEFORE INSERT OR UPDATE OF unit_price, product_id
+  ON order_items FOR EACH ROW EXECUTE FUNCTION narx_toplamda_nol();
+
+--  Bir martalik: pufik guruhi belgilanadi va allaqachon yozilgan /
+--  chiqib ketgan pufiklarning narxi 0 ga tushadi (mijoz qarzi to'g'rilanadi).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM migration_flags WHERE key = 'pufik-narx-toplamda') THEN
+    UPDATE product_groups SET narx_toplamda = true WHERE code = 'PUFIK';
+    UPDATE production_units u SET unit_price = 0
+      FROM products p JOIN product_groups g ON g.id = p.group_id
+     WHERE p.id = u.product_id AND g.narx_toplamda
+       AND u.unit_price IS DISTINCT FROM 0;
+    UPDATE order_items i SET unit_price = 0, price_floor = NULL
+      FROM products p JOIN product_groups g ON g.id = p.group_id
+     WHERE p.id = i.product_id AND g.narx_toplamda
+       AND (i.unit_price IS DISTINCT FROM 0 OR i.price_floor IS NOT NULL);
+    INSERT INTO migration_flags (key) VALUES ('pufik-narx-toplamda');
+  END IF;
+END $$;
+
 -- ═══════════════════════════════════════════════ MAXSUS BUYURTMA
 --
 --  ★ MAXSUS BUYURTMA (zavod qarori, 2026-11). Eshik ham, individual

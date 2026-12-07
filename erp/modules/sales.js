@@ -153,7 +153,8 @@ router.get('/products', need(...READ), wrap(async (req, res) => {
   const ustun = narxTuri(req) === 'retail' ? 'price_retail' : 'price_opt';
   const { rows } = await db.query(
     `SELECT p.id, p.name, p.sku, g.name AS product_type, g.uom,
-            p.${ustun} AS price,
+            CASE WHEN g.narx_toplamda THEN 0 ELSE p.${ustun} END AS price,
+            g.narx_toplamda,
             --  ★ SAVDO BU MAHSULOTNI ISHLAB CHIQARISHGA SO'RAY OLADIMI
             --  (product_groups.sales_can_request — stol va stul).
             --  Sahifa rang ro'yxatini shunga qarab ochadi: so'ralgan
@@ -747,7 +748,11 @@ async function floorMap(client, req, ids) {
   if (!ids.length) return new Map();
   const ustun = narxTuri(req) === 'retail' ? 'price_retail' : 'price_opt';
   const { rows } = await client.query(
-    `SELECT id, ${ustun} AS floor, name FROM products WHERE id = ANY($1::int[])`,
+    //  Narxi to'plam ichidagi guruhda (pufik) chegara yo'q: narx doim 0.
+    `SELECT p.id, CASE WHEN g.narx_toplamda THEN NULL ELSE p.${ustun} END AS floor,
+            p.name, g.narx_toplamda
+       FROM products p JOIN product_groups g ON g.id = p.group_id
+      WHERE p.id = ANY($1::int[])`,
     [ids]);
   return new Map(rows.map((r) => [r.id, r]));
 }
@@ -833,11 +838,12 @@ async function saveItems(client, req, orderId, items) {
     if (!it.product_id) throw new Error('Qatorda mahsulot tanlanmagan');
     const qty = Number(it.qty) || 1;
     if (!Number.isInteger(qty) || qty <= 0) throw new Error('Soni noto\'g\'ri');
-    const price = it.unit_price === '' || it.unit_price == null ? null : Number(it.unit_price);
+    const p = narx.get(Number(it.product_id));
+    const price = p?.narx_toplamda ? 0
+      : it.unit_price === '' || it.unit_price == null ? null : Number(it.unit_price);
     //  Chegara qatorda QOTIB qoladi: narxlar keyin o'zgarsa
     //  allaqachon tasdiqlangan qator qaytadan «past» bo'lib
     //  qolmasligi kerak.
-    const p = narx.get(Number(it.product_id));
     const floor = p?.floor == null ? null : Number(p.floor);
     if (floor != null && price != null && price < floor) {
       past = true;
