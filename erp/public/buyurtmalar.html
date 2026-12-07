@@ -1341,11 +1341,15 @@ function drawItems(){
       <td class="num"><input type="number" min="1" value="${it.qty ?? 1}" ${dis}
             style="text-align:right" oninput="setField(${i},'qty',this.value)">
         ${p ? `<div class="muted" style="font-size:11px">${esc(p.uom || '')}</div>` : ''}</td>
-      <td class="num"><input type="number" step="0.01" value="${it.unit_price ?? ''}"
+      <td class="num">${p && p.narx_toplamda
+          //  Narxi to'plam ichida (pufik): SP narxiga kiritilgan, doim 0.
+          ? `<input type="number" value="0" disabled style="text-align:right">
+             <div class="hint" style="font-size:11px">SP narxi ichida</div>`
+          : `<input type="number" step="0.01" value="${it.unit_price ?? ''}"
             style="text-align:right${past(it) ? ';border-color:var(--bad)' : ''}"
             oninput="narxYoz(${i}, this)">
         <div class="hint" style="font-size:11px${
-          past(it) ? ';color:var(--bad)' : ''}">${chegara(it)}</div></td>
+          past(it) ? ';color:var(--bad)' : ''}">${chegara(it)}</div>`}</td>
       <td class="num">${summa ? `<b>${money(summa)}</b>`
         : '<span class="muted">—</span>'}</td>
       <td style="font-size:12px">${qayerda(it.id)}</td>
@@ -1464,7 +1468,9 @@ function setField(i, k, v){
   //  narx bo'lishi mumkin.
   if (k === 'product_id') {
     const f = narxi(v);
-    if (f != null && !cur.items[i].unit_price) cur.items[i].unit_price = f;
+    const tp = products.find((x) => x.id === Number(v));
+    if (tp && tp.narx_toplamda) cur.items[i].unit_price = 0;
+    else if (f != null && !cur.items[i].unit_price) cur.items[i].unit_price = f;
     cur.items[i].price_floor = f;
     drawItems();
   }
