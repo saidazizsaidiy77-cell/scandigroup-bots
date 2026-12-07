@@ -1490,6 +1490,30 @@ router.get('/pl/products', need(...READ), wrap(async (req, res) => {
            JOIN production_units u ON u.id = i.unit_id) x
         WHERE m >= $1 AND m <= $2
         GROUP BY 1),
+     --  ★ NARXI TO'PLAM ICHIDAGI MAHSULOT (sofa-pufik; zavod qarori,
+     --  2026-12). Uning puli SP narxida, ya'ni savdosi SP qatorida —
+     --  tannarxi ham o'sha yerga: aks holda pufik «zarar», SP esa
+     --  foydasi oshib ko'rinardi. Qaysi SP — o'sha buyurtmada chiqqan,
+     --  narxi to'plamda bo'lmagan eng qimmat qator. Buyurtmasiz chiqqan
+     --  pufik o'z qatorida qoladi: bu xato va u ko'rinib tursin.
+     l AS (
+       SELECT COALESCE(sp.product_id, v.product_id) AS product_id,
+              v.amount, v.qty, v.manba, v.conveyor_no
+         FROM v_cogs_lines v
+         LEFT JOIN LATERAL (
+           SELECT u2.product_id
+             FROM products p
+             JOIN product_groups g ON g.id = p.group_id AND g.narx_toplamda
+             JOIN production_units u ON u.conveyor_no = v.conveyor_no
+                                    AND u.product_id = p.id AND u.order_no IS NOT NULL
+             JOIN production_units u2 ON u2.order_no = u.order_no
+                                     AND u2.status = 'shipped'
+             JOIN products p2 ON p2.id = u2.product_id
+             JOIN product_groups g2 ON g2.id = p2.group_id AND NOT g2.narx_toplamda
+            WHERE p.id = v.product_id
+            ORDER BY u2.total_amount DESC NULLS LAST, u2.id
+            LIMIT 1) sp ON true
+        WHERE v.pl_month >= $1 AND v.pl_month <= $2),
      c AS (
        SELECT product_id,
               SUM(amount) FILTER (WHERE amount IS NOT NULL) AS tannarx,
@@ -1501,8 +1525,7 @@ router.get('/pl/products', need(...READ), wrap(async (req, res) => {
               --  Hammasi — tannarxi borini ham tekshirish uchun
               ARRAY_AGG(DISTINCT conveyor_no ORDER BY conveyor_no)
                 FILTER (WHERE conveyor_no IS NOT NULL) AS konverlar
-         FROM v_cogs_lines
-        WHERE pl_month >= $1 AND pl_month <= $2
+         FROM l
         GROUP BY 1)
      SELECT p.id AS product_id, p.name, p.size_label, g.name AS group_name, g.uom,
             COALESCE(sc.name, 'Turkumsiz') AS turkum, COALESCE(sc.sort, 99) AS turkum_sort,
@@ -1516,6 +1539,8 @@ router.get('/pl/products', need(...READ), wrap(async (req, res) => {
        JOIN products p            ON p.id = COALESCE(s.product_id, c.product_id)
        JOIN product_groups g      ON g.id = p.group_id
        LEFT JOIN sales_categories sc ON sc.code = g.sales_category
+      --  tannarxi SP ga o'tgan pufik — savdosi ham, tannarxi ham yo'q
+      WHERE NOT (g.narx_toplamda AND c.product_id IS NULL AND COALESCE(s.savdo, 0) = 0)
       ORDER BY COALESCE(s.savdo, 0) - COALESCE(c.tannarx, 0) DESC`,
     [from, to]);
   res.json({ from: from.slice(0, 7), to: to.slice(0, 7), rows });

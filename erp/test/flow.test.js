@@ -15538,8 +15538,28 @@ test('sofa-pufik: narxi SP ichida — sotuv narxi doim 0, mijoz qarziga qo\'shil
   assert.equal(cl.rows.length, 1);
   assert.equal(cl.rows[0].manba, 'xarid');
   assert.equal(Number(cl.rows[0].amount), 35);
+  //  Buyurtmasiz chiqqan pufik — o'z qatorida, zarar bo'lib ko'rinadi
+  const mp = async () => (await admin('GET', '/api/cash/pl/products?from=2033-03&to=2033-03'))
+    .body.rows;
+  assert.equal(Number((await mp()).find((r) => r.product_id === pf.id).tannarx), 35);
+  //  ★ SP BILAN BIR BUYURTMADA — pufik tannarxi SP qatoriga o'tadi,
+  //  pufik qatori yo'qoladi (savdosi ham, tannarxi ham SP da).
+  const spId = (await H.id(`SELECT p.id FROM products p
+    JOIN product_groups g ON g.id = p.group_id AND NOT g.narx_toplamda
+    WHERE p.route_template_id IS NOT NULL ORDER BY p.id LIMIT 1`)).id;
+  const sp = (await admin('POST', '/api/units/', { items: [
+    { product_id: spId, qty: 1, color: 'Oq', unit_price: 1000,
+      is_opening: true, fg_on: '2033-03-01' }] })).body.created[0];
+  await db.query(`UPDATE production_units SET status = 'shipped', ship_on = '2033-03-10',
+                    order_no = 'ZPUF-SINOV' WHERE id = ANY($1)`, [[u.id, sp.id]]);
+  const r2 = await mp();
+  assert.ok(!r2.some((r) => r.product_id === pf.id), 'pufik qatori yo\'q');
+  const spRow = r2.find((r) => r.product_id === spId);
+  assert.equal(Number(spRow.savdo), 1000);
+  assert.ok(spRow.konverlar.includes(u.conveyor_no), 'pufik konveri SP ostida');
+  assert.ok(Number(spRow.tannarx) >= 35);
   await db.query(`UPDATE production_units SET status = 'cancelled' WHERE id = ANY($1)`,
-    [[u.id, k.id]]);
+    [[u.id, k.id, sp.id]]);
 });
 
 test('material turkumlari: saytdan qo\'shiladi, nomi o\'zgaradi, yashiriladi', async () => {
