@@ -1697,6 +1697,14 @@ WITH chegara AS (
     dona AS (
       SELECT r.conveyor_no, r.summa / NULLIF(s.soni, 0) AS narx
         FROM raqam r JOIN soni s USING (conveyor_no)),
+    --  ★ ISHBAY TANNARXDA (zavod qarori, 2026-12; `normativ_oxiri` dan).
+    --  Formula: xom ashyo + sotib olingan mahsulot + furnitura + ishbay.
+    --  Ishbay konverini biladi (`piece_work.conveyor_no`) — xom ashyo
+    --  kabi raqamning chiqqan donasiga bo'linadi.
+    ishbay AS (
+      SELECT p.conveyor_no, SUM(p.amount) / NULLIF(s.soni, 0) AS narx
+        FROM piece_work p JOIN soni s USING (conveyor_no)
+       GROUP BY p.conveyor_no, s.soni),
     qator AS (
       SELECT date_trunc('month', u.ship_on)::date AS pl_month, u.product_id,
              u.conveyor_no, u.qty::numeric AS qty, u.buy_price, d.narx, u.order_no
@@ -1743,6 +1751,11 @@ SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty, q.order_no,
 SELECT pl_month, product_id, conveyor_no, qty, amount, manba, sarf_narx
   FROM asosiy
 UNION ALL
+--  ishbay — chiqqan (qaytgan) donaning ulushi, dekabrdan
+SELECT q.pl_month, q.product_id, q.conveyor_no, NULL, q.qty * i.narx, 'ishbay', NULL
+  FROM qator q JOIN ishbay i USING (conveyor_no) CROSS JOIN chegara c
+ WHERE q.pl_month >= c.oxiri AND q.buy_price IS NULL
+UNION ALL
 --  yuk xatiga yozilgan furnitura — o'sha mahsulotning turkumiga
 SELECT date_trunc('month', o.shipped_on)::date, n.product_id, NULL, NULL,
        n.summa * COALESCE(ul.k, 1), 'furnitura', NULL
@@ -1762,6 +1775,18 @@ SELECT date_trunc('month', n.moved_on)::date, NULL, NULL, NULL,
   LEFT JOIN warehouses w ON w.id = n.from_id
  WHERE n.to_kind = 'cogs';
 
+--  Ishbay — ish bajarilgan oy va tsexning maosh moddasi bo'yicha
+--  (foyda-zarar va uning katagi ro'yxati shu bitta joydan o'qiydi).
+DROP VIEW IF EXISTS v_ishbay_maosh CASCADE;
+CREATE VIEW v_ishbay_maosh AS
+SELECT date_trunc('month', pw.work_date)::date AS pl_month,
+       (SELECT MIN(ei.id) FROM expense_items ei
+         WHERE ei.group_code = 'MAOSH' AND ei.shop_id = s.shop_id) AS item_id,
+       SUM(pw.amount)::numeric(16,2) AS summa
+  FROM piece_work pw JOIN sections s ON s.id = pw.section_id
+ WHERE pw.work_date >= COALESCE((SELECT NULLIF(val, '')::date FROM app_settings
+                                  WHERE key = 'normativ_oxiri'), 'infinity'::date)
+ GROUP BY 1, 2;
 DROP VIEW IF EXISTS v_pl_month CASCADE;
 CREATE VIEW v_pl_month AS
 SELECT date_trunc('month', x.on_date)::date AS pl_month,
@@ -1809,6 +1834,21 @@ SELECT e.pl_month, CASE WHEN e.is_dividend THEN 'dividend'
        e.item_id, e.item_name, e.amount_usd, e.ops, 0
   FROM v_expenses e
  WHERE e.in_pl
+UNION ALL
+--  ★ ISHBAY TANNARXGA O'TDI — O'Z TSEXINING OYLIGIDAN AYIRILADI (zavod
+--  qarori, 2026-12). Ishbay kassadan «Oylik stul» kabi bo'lib to'lanadi
+--  va harajatga tushadi; tannarx ham uni oladi (`v_cogs_lines`, manba
+--  `ishbay`). Ikki marta bo'lmasin: ish BAJARILGAN oyning ishbayi o'sha
+--  tsexning maosh moddasidan (`expense_items.shop_id`) ayiriladi —
+--  «Oylik stul» da faqat QO'SHIMCHA oylik qoladi. Tsexning moddasi
+--  bo'lmasa — alohida «Ishbay — tannarxga o'tdi» qatori. Bajarilib hali
+--  chiqmagan mahsulotning ishbayi — tugallanmagan ish (zaxira).
+SELECT a.pl_month, 'expense', eg.code, eg.name, eg.sort,
+       a.item_id, COALESCE(ei.name, 'Ishbay — tannarxga o''tdi')::text,
+       -a.summa, 0, CASE WHEN a.item_id IS NULL THEN 999 ELSE 0 END
+  FROM v_ishbay_maosh a
+  JOIN expense_groups eg ON eg.code = 'MAOSH'
+  LEFT JOIN expense_items ei ON ei.id = a.item_id
 UNION ALL
 --  ★ TANNARX — CHIQIB KETGAN MAHSULOTNING MATERIALI (zavod qarori,
 --  2026-11; `kind = 'cogs'`). Savdo bilan BIR XIL o'q: mahsulot chiqqan
