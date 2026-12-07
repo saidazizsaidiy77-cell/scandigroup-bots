@@ -1705,18 +1705,36 @@ WITH chegara AS (
       SELECT p.conveyor_no, SUM(p.amount) / NULLIF(s.soni, 0) AS narx
         FROM piece_work p JOIN soni s USING (conveyor_no)
        GROUP BY p.conveyor_no, s.soni),
+    --  ★ XARID NARXI YOZILMAGAN SOTIB OLINGAN MAHSULOT (zavod qarori,
+    --  2026-12). Sofa-pufik, matras — ta'minotchidan keladi, marshruti
+    --  yo'q, tannarxi xarid narxi. Boshlang'ich qoldiqdan kiritilgan
+    --  donada `buy_price` bo'sh va u «tannarxsiz» bo'lib qolardi —
+    --  holbuki narxi ma'lum: o'sha mahsulotning OXIRGI xarid narxi.
+    oxirgi_xarid AS (
+      SELECT DISTINCT ON (product_id) product_id, buy_price
+        FROM production_units
+       WHERE buy_price > 0 AND status <> 'cancelled'
+       ORDER BY product_id, fg_on DESC NULLS LAST, id DESC),
+    xarid AS (
+      SELECT u.id, COALESCE(u.buy_price,
+               CASE WHEN p.route_template_id IS NULL THEN ox.buy_price END) AS buy_price
+        FROM production_units u
+        JOIN products p ON p.id = u.product_id
+        LEFT JOIN oxirgi_xarid ox ON ox.product_id = u.product_id),
     qator AS (
       SELECT date_trunc('month', u.ship_on)::date AS pl_month, u.product_id,
-             u.conveyor_no, u.qty::numeric AS qty, u.buy_price, d.narx, u.order_no
+             u.conveyor_no, u.qty::numeric AS qty, x.buy_price, d.narx, u.order_no
         FROM production_units u LEFT JOIN dona d USING (conveyor_no)
+        JOIN xarid x ON x.id = u.id
        WHERE u.status = 'shipped' AND u.ship_on IS NOT NULL
       UNION ALL
       --  mijozdan qaytgani — qaytgan oyda ayiriladi
       SELECT date_trunc('month', r.ret_on)::date, u.product_id, u.conveyor_no,
-             -i.qty::numeric, u.buy_price, d.narx, u.order_no
+             -i.qty::numeric, x.buy_price, d.narx, u.order_no
         FROM cust_return_items i
         JOIN cust_returns r ON r.id = i.return_id AND r.status = 'accepted'
         JOIN production_units u ON u.id = i.unit_id
+        JOIN xarid x ON x.id = u.id
         LEFT JOIN dona d ON d.conveyor_no = u.conveyor_no),
     asosiy AS (
 SELECT q.pl_month, q.product_id, q.conveyor_no, q.qty, q.order_no,
