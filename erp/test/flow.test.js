@@ -14527,6 +14527,10 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
   const pl5 = async () => (await admin('GET', '/api/cash/pl?from=2032-05&to=2032-05')).body;
   let m5 = await pl5();
   assert.ok(m5.manba.some((x) => x.manba === 'yoq' && Number(x.qty) === 2), 'tannarxsiz 2 dona');
+  //  Mahsulot qatorida tannarxsiz konver RAQAMI ham turadi
+  const mp5 = (await admin('GET', '/api/cash/pl/products?from=2032-05&to=2032-05')).body.rows
+    .find((r) => r.product_id === penal.id);
+  assert.deepEqual(mp5.yoq_konver, [u2.conveyor_no]);
   assert.equal((await admin('PATCH', '/api/catalog/products/' + penal.id,
     { std_cost: 50 })).status, 200);
   m5 = await pl5();

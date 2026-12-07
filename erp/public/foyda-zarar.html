@@ -501,7 +501,8 @@ function mahDraw() {
       ${th('yalpi', 'Yalpi foyda, $', 1)}${th('marja', 'Marja, %', 1)}</tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td><b>${esc(r.name)}</b>${r.size_label ? ` <span class="muted">· ${esc(r.size_label)}</span>` : ''}
-        ${r.yoq ? `<div style="font-size:11px;color:var(--bad)">${mahF(r.yoq)} ${esc(r.uom)} tannarxsiz — foyda yuqori ko'rinadi</div>` : ''}</td>
+        ${r.yoq ? `<div style="font-size:11px;color:var(--bad)">${mahF(r.yoq)} ${esc(r.uom)} tannarxsiz — foyda yuqori ko'rinadi${
+          (r.yoq_konver || []).length ? `<br>Konver: ${r.yoq_konver.map(esc).join(', ')}` : ''}</div>` : ''}</td>
       <td class="muted">${esc(r.group_name)}</td>
       <td class="num">${mahF(r.qty)} <span class="muted">${esc(r.uom)}</span></td>
       <td class="num">${son(r.savdo)}</td>
