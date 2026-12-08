@@ -4271,25 +4271,29 @@ const MAT_HUQUQ = 'production.matcheck';
 //  faqat jo'natilganini emas, tsexda yurgan istalgan konverning sarfini
 //  ham ko'radi — raqam bo'yicha bitta qator, faqat o'qish.
 router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
-  const hammasi = req.query.all === '1';
+  //  `?all=fg` — T/M OMBORDAGI konverlar (zavod qarori, 2026-12): omborga
+  //  kirib bo'lgan konverning sarfi ham shu jadvalda ko'rinadi — o'qish.
+  const fg = req.query.all === 'fg';
+  const hammasi = req.query.all === '1' || fg;
+  const holat = fg ? `'fg'` : `'production'`;
   const kut = hammasi
     ? `SELECT DISTINCT ON (lower(u.conveyor_no)) u.*,
               SUM(u.qty) OVER (PARTITION BY lower(u.conveyor_no))::int AS zqty,
-              (SELECT string_agg(DISTINCT COALESCE(s2.name, 'boshlanmagan'), ', ')
+              ${fg ? `'T/M ombor'::text` : `(SELECT string_agg(DISTINCT COALESCE(s2.name, 'boshlanmagan'), ', ')
                  FROM production_units x LEFT JOIN sections s2 ON s2.id = x.current_section_id
                 WHERE lower(x.conveyor_no) = lower(u.conveyor_no)
-                  AND x.status = 'production') AS joy,
+                  AND x.status = ${holat})`} AS joy,
               --  Tsex — bo'lak TURGAN bo'limning tsexi. \`handover_shop_id\`
               --  emas: u jo'natgan tsexning izi va qabuldan keyin ham qoladi
               --  (Korpus jo'natgan konver Polirovkada «Korpus» bo'lib turardi)
-              (SELECT array_agg(DISTINCT COALESCE(sh2.name, 'Boshlanmagan'))
+              ${fg ? `ARRAY['T/M ombor']` : `(SELECT array_agg(DISTINCT COALESCE(sh2.name, 'Boshlanmagan'))
                  FROM production_units x
                  LEFT JOIN sections s2 ON s2.id = x.current_section_id
                  LEFT JOIN shops sh2   ON sh2.id = s2.shop_id
                 WHERE lower(x.conveyor_no) = lower(u.conveyor_no)
-                  AND x.status = 'production') AS shops
+                  AND x.status = ${holat})`} AS shops
          FROM production_units u
-        WHERE u.status = 'production'
+        WHERE u.status = ${holat}
         ORDER BY lower(u.conveyor_no), u.id`
     : `SELECT u.*, u.qty AS zqty, NULL::text AS joy, NULL::text[] AS shops FROM production_units u
          JOIN sections sc ON sc.id = u.current_section_id AND sc.is_exit
@@ -4329,7 +4333,7 @@ router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
      SELECT u.id, u.conveyor_no, u.zqty AS qty, u.product_id, u.joy,
             pr.name AS product, g.name AS product_type,
             COALESCE(array_to_string(u.shops, ', '), sh.name, csh.name) AS shop,
-            u.shops, u.handover_on, w.name AS sent_by,
+            u.shops, u.handover_on, u.fg_on, w.name AS sent_by,
             r.dona AS total_qty,
             COALESCE(s.qator, 0) AS lines, COALESCE(s.narxsiz, 0) AS no_price,
             s.summa::NUMERIC(16,2) AS summa,
@@ -4351,7 +4355,7 @@ router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
           WHERE d.product_id = u.product_id AND d.k <> lower(u.conveyor_no)
             AND d.ochildi <= r.ochildi
           ORDER BY d.ochildi DESC LIMIT 1) prev ON true
-      ORDER BY ${hammasi ? 'u.conveyor_no' : 'u.handover_at, u.conveyor_no'}`);
+      ORDER BY ${fg ? 'u.fg_on DESC NULLS LAST, u.conveyor_no' : hammasi ? 'u.conveyor_no' : 'u.handover_at, u.conveyor_no'}`);
   //  Normativ — faqat `cost.std` da (izoh: sql/materials.sql)
   if (!req.user.permissions.includes('cost.std'))
     rows.forEach((x) => { delete x.std_cost; });

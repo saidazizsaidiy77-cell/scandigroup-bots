@@ -14735,6 +14735,16 @@ test("xom ashyo tasdig'i: T/M omborga kirishdan oldin", async () => {
   const b0r = all.find((x) => x.conveyor_no === b0.conveyor_no);
   assert.deepEqual([...b0r.shops].sort(), [...kutTsex.t].sort());
   assert.equal((await qodir('GET', '/api/units/track?no=' + b0.conveyor_no)).status, 200);
+  //  T/M omborda — faqat `fg` holatidagi konverlar
+  await H.id(`UPDATE production_units SET status = 'fg', fg_on = CURRENT_DATE
+               WHERE id = $1 RETURNING id`, [b0.id]);
+  const fgl = (await qodir('GET', '/api/units/mat-check?all=fg')).body;
+  assert.ok(fgl.some((x) => x.conveyor_no === b0.conveyor_no), 'T/M ombordagisi bor');
+  assert.ok(fgl.every((x) => x.joy === 'T/M ombor'));
+  assert.ok(!(await qodir('GET', '/api/units/mat-check?all=1')).body
+    .some((x) => x.conveyor_no === b0.conveyor_no), 'zavodda endi yo\'q');
+  await H.id(`UPDATE production_units SET status = 'production', fg_on = NULL
+               WHERE id = $1 RETURNING id`, [b0.id]);
   //  Sarf tafsiloti narx bilan ochiladi
   const det = await qodir('GET', '/api/materials/conveyor?no=' + a.conveyor_no);
   assert.equal(det.status, 200, det.text);

@@ -42,6 +42,7 @@
   <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
     <button id="tKut" class="primary" onclick="rejim(false)">Tasdiq kutmoqda</button>
     <button id="tAll" onclick="rejim(true)">Zavoddagi hammasi</button>
+    <button id="tFg" onclick="rejim('fg')">T/M omborda</button>
     <!--  Filtr jurnaldagidek: tsex va mahsulot turi. KLIENTDA — ro'yxatda
           LIMIT yo'q, qatorlarning hammasi sahifada turadi. -->
     <select id="fShop" style="max-width:200px" onchange="chiz()"></select>
@@ -73,7 +74,8 @@ let hammasi = false;
 async function rejim(h) {
   hammasi = h; ochiq = null;
   $('tKut').className = h ? '' : 'primary';
-  $('tAll').className = h ? 'primary' : '';
+  $('tAll').className = h === true ? 'primary' : '';
+  $('tFg').className = h === 'fg' ? 'primary' : '';
   await load();
 }
 const msg = (t, ok) => { $('msg').innerHTML = t ? `<div class="tag ${ok ? 'ok' : 'bad'}"
@@ -87,7 +89,8 @@ function farq(v, base) {
 }
 
 async function load() {
-  rows = await App.api('/api/units/mat-check' + (hammasi ? '?all=1' : ''));
+  rows = await App.api('/api/units/mat-check'
+    + (hammasi === 'fg' ? '?all=fg' : hammasi ? '?all=1' : ''));
   //  Ro'yxatlar yuklangan qatorlardan yig'iladi; tanlangani saqlanadi
   const tanla = (id, bosh, qiym) => {
     const eski = $(id).value;
@@ -116,7 +119,7 @@ function chiz() {
   const cols = std ? 9 : 8;
   $('rows').innerHTML = ko.map((r) => `
     <tr data-id="${r.id}" class="${ochiq === r.id ? 'ochiq' : ''}" style="cursor:pointer" onclick="och(${r.id})">
-      <td><b>${esc(r.conveyor_no)}</b><div class="muted" style="font-size:11px">${sana(r.handover_on)}</div></td>
+      <td><b>${esc(r.conveyor_no)}</b><div class="muted" style="font-size:11px">${sana(hammasi === 'fg' ? r.fg_on : r.handover_on)}</div></td>
       <td>${esc(r.product)}<div class="muted" style="font-size:11px">${esc(r.product_type || '')}</div></td>
       <td class="num">${r.qty}${r.total_qty && r.total_qty !== r.qty
         ? `<div class="muted" style="font-size:11px">raqamda ${r.total_qty}</div>` : ''}</td>
@@ -135,6 +138,7 @@ function chiz() {
     ${ochiq === r.id ? `<tr class="det"><td colspan="${cols}" id="det${r.id}">
       <span class="muted">Yuklanmoqda…</span></td></tr>` : ''}`).join('')
     || `<tr><td colspan="${cols}" class="muted">${q || sh || tp ? 'Topilmadi'
+      : hammasi === 'fg' ? 'T/M omborda konver yo\'q'
       : hammasi ? 'Ishlab chiqarishda konver yo\'q' : 'Tasdiq kutayotgan konver yo\'q'}</td></tr>`;
   if (ochiq) tafsilot(rows.find((r) => r.id === ochiq));
 }
