@@ -138,7 +138,7 @@ function draw() {
       <td class="num${kat(null, t)}"><b>${t < 0 ? `<span style="color:var(--bad)">${usd(t)}</span>` : usd(t)}</b></td></tr>`;
   };
 
-  $('body').innerHTML = `<div style="overflow-x:auto"><table>
+  $('body').innerHTML = `<div style="overflow-x:auto"><table data-nosort>
     <thead><tr><th>Modda</th>
       ${ms.map(m => `<th class="num">${oyNom(m)}</th>`).join('')}
       <th class="num">Jami</th></tr></thead>

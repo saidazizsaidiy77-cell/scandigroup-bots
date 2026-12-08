@@ -1107,6 +1107,169 @@ const App = (() => {
   else ulan();
 })();
 
+//  ★ HAR JADVAL SARLAVHASI BOSILSA SARALANADI (zavod qarori, 2026-12).
+//  Har sahifaga alohida yozilmaydi: bu yerda BITTA tutqich hamma
+//  jadvalga xizmat qiladi. Ustunda raqam bo'lsa raqam bo'yicha (kattasi
+//  oldin), sana bo'lsa sana bo'yicha, qolgani alifbo bo'yicha; ikkinchi
+//  bosish — teskari. Bo'sh katak («—») har doim oxirida.
+//
+//  Tegilmaydi: o'z saralashi bor jadval (sarlavhada `onclick`),
+//  `data-nosort`, ko'p qatorli sarlavhaning yuqori qatori.
+//  «Jami» qatori va bir necha ustunni egallagan qator (guruh sarlavhasi,
+//  oraliq jami) JOYIDA qoladi: saralash faqat ular orasidagi qatorlar
+//  ichida bo'ladi — guruh buzilmaydi.
+//
+//  Sahifa jadvalni qayta chizsa (filtr, qidiruv) tanlangan saralash
+//  qayta qo'yiladi: holat sarlavha matni bo'yicha eslab qolinadi.
+(() => {
+  const holat = new Map();          // imzo → { col, dir }
+  const saralangan = new WeakSet(); // allaqachon tartiblangan qatorlar
+  const toza = (t) => t.replace(/[↑↓]/g, '').replace(/\s+/g, ' ').trim();
+  const imzo = (tr) => location.pathname + '|' +
+    [...tr.closest('thead').rows].map((r) =>
+      [...r.cells].map((c) => toza(c.textContent)).join('|')).join('/');
+  //  Hisobot shakli (foyda-zarar, pul oqimi) — qator tartibi o'zi ma'no, `data-nosort`
+  const ishlaydi = (table) => table && !table.closest('[data-nosort]')
+    && !table.classList.contains('board')
+    && !table.querySelector('thead [onclick]');
+  const sarlavha = (table) => {
+    const rows = table.tHead && table.tHead.rows;
+    return rows && rows.length ? rows[rows.length - 1] : null;
+  };
+  //  Ustunning HAQIQIY o'rni (colspan hisobga olinadi)
+  const ornida = (tr, idx) => {
+    let k = 0;
+    for (const c of tr.cells) {
+      if (idx < k + c.colSpan) return c.colSpan === 1 ? c : null;
+      k += c.colSpan;
+    }
+    return null;
+  };
+  //  Sarlavha to'ri: ko'p qatorli sarlavhada (rowspan/colspan) har
+  //  katak qaysi ustundan boshlanishi — Qarzdorlikdagi «Mijoz» ikki
+  //  qatorni egallaydi va pastki qator ustunlari undan keyin sanaladi.
+  function tor(table) {
+    const joy = [], bosh = new Map();
+    [...table.tHead.rows].forEach((tr, r) => {
+      joy[r] = joy[r] || [];
+      let k = 0;
+      for (const c of tr.cells) {
+        while (joy[r][k]) k++;
+        bosh.set(c, k);
+        for (let i = 0; i < c.rowSpan; i++)
+          for (let j = 0; j < c.colSpan; j++) {
+            joy[r + i] = joy[r + i] || [];
+            joy[r + i][k + j] = true;
+          }
+        k += c.colSpan;
+      }
+    });
+    return { bosh, n: Math.max(0, ...joy.map((q) => q.length)) };
+  }
+  const ustunNo = (th) => tor(th.closest('table')).bosh.get(th) ?? -1;
+  function kalit(td) {
+    if (!td) return null;
+    const inp = td.querySelector('input,select');
+    let t = toza(inp && !td.textContent.trim() ? inp.value : td.textContent);
+    if (!t || /^[—–-]+$/.test(t)) return null;
+    const d = t.match(/^(\d{2})\.(\d{2})\.(\d{2}|\d{4})\b/);
+    if (d) return { n: Number((d[3].length === 2 ? '20' + d[3] : d[3]) + d[2] + d[1]) };
+    //  Raqam bilan BOSHLANSA — o'sha raqam: «1 247,32 $», «−4 728,06»,
+    //  «56 dona», «40 $ shundan ishbay 40 $» (katak ostidagi izoh xalaqit
+    //  bermaydi).
+    const r = t.replace(/[−–]/g, '-')
+      .match(/^[-+]?\d[\d\s\u00a0\u202f]*(?:[.,]\d+)?/);
+    if (r) return { n: Number(r[0].replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')), t };
+    return { t: t.toLowerCase() };
+  }
+  const qotgan = (tr, n) => {
+    if ([...tr.cells].some((c) => c.colSpan > 1) || tr.cells.length !== n) return true;
+    return /^jami\b/i.test(toza(tr.cells[0] ? tr.cells[0].textContent : ''))
+      || /\b(jami|total)\b/.test(tr.className);
+  };
+  function sarala(table, col, dir) {
+    const hr = sarlavha(table);
+    if (!hr) return;
+    const { n, bosh } = tor(table);
+    const raqammi = [];
+    for (const tb of table.tBodies) {
+      const qatorlar = [...tb.rows];
+      let bolak = [];
+      const joyla = (oldin) => {
+        if (bolak.length > 1) {
+          const ks = bolak.map((tr, i) => ({ tr, i, k: kalit(ornida(tr, col)) }));
+          const son = ks.some((x) => x.k && x.k.n != null);
+          raqammi.push(son);
+          ks.sort((a, b) => {
+            if (!a.k && !b.k) return a.i - b.i;
+            if (!a.k) return 1;
+            if (!b.k) return -1;
+            const v = son && a.k.n != null && b.k.n != null ? a.k.n - b.k.n
+              : String(a.k.t ?? a.k.n).localeCompare(String(b.k.t ?? b.k.n), 'uz', { numeric: true });
+            return (v || a.i - b.i) * (v ? dir : 1);
+          });
+          ks.forEach((x) => { tb.insertBefore(x.tr, oldin); saralangan.add(x.tr); });
+        } else bolak.forEach((tr) => saralangan.add(tr));
+        bolak = [];
+      };
+      for (const tr of qatorlar) {
+        if (qotgan(tr, n)) { joyla(tr); saralangan.add(tr); }
+        else bolak.push(tr);
+      }
+      joyla(null);
+    }
+    table.tHead.querySelectorAll('.sort-ok').forEach((s) => s.remove());
+    const th = [...bosh.keys()].find((c) => c.colSpan === 1 && bosh.get(c) === col);
+    if (th) {
+      const s = document.createElement('span');
+      s.className = 'sort-ok';
+      s.textContent = dir > 0 ? ' ↑' : ' ↓';
+      th.appendChild(s);
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const th = e.target.closest && e.target.closest('thead th');
+    if (!th || e.target.closest('input,button,select,a,label')) return;
+    const table = th.closest('table');
+    const hr = sarlavha(table);
+    if (!ishlaydi(table) || th.colSpan !== 1) return;
+    const col = ustunNo(th);
+    const key = imzo(hr);
+    const old = holat.get(key);
+    let dir;
+    if (old && old.col === col) dir = -old.dir;
+    else {
+      //  Raqamli ustun — kattasi oldin, matnli — A dan
+      const birinchi = [...table.tBodies].flatMap((tb) => [...tb.rows])
+        .map((tr) => kalit(ornida(tr, col))).find((k) => k);
+      dir = birinchi && birinchi.n != null ? -1 : 1;
+    }
+    holat.set(key, { col, dir });
+    sarala(table, col, dir);
+  });
+  //  Jadval qayta chizilganda saralashni qaytarish
+  let kutish = false;
+  function qayta() {
+    kutish = false;
+    if (!holat.size) return;
+    document.querySelectorAll('table').forEach((table) => {
+      const hr = sarlavha(table);
+      if (!hr || !ishlaydi(table)) return;
+      const h = holat.get(imzo(hr));
+      if (!h) return;
+      const birinchi = table.tBodies[0] && table.tBodies[0].rows[0];
+      if (birinchi && !saralangan.has(birinchi)) sarala(table, h.col, h.dir);
+    });
+  }
+  function ulan() {
+    new MutationObserver(() => {
+      if (!kutish) { kutish = true; requestAnimationFrame(qayta); }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ulan);
+  else ulan();
+})();
+
 // Telefonga o'rnatish. Xizmat ishchisi ro'yxatdan o'tgach brauzer ZELTA ni
 // alohida ilova sifatida bosh ekranga qo'sha oladi: xodim manzil yozmaydi,
 // brauzer paneli ko'rinmaydi. Ro'yxatdan o'tmasa ham sayt ishlayveradi —

@@ -267,7 +267,7 @@ function draw() {
   const qoldi = {};
   ms.forEach(m => qoldi[m] = (foyda[m] || 0) - (div[m] || 0) - (inv[m] || 0));
 
-  $('body').innerHTML = `<div style="overflow-x:auto"><table>
+  $('body').innerHTML = `<div style="overflow-x:auto"><table data-nosort>
     <thead><tr><th>Ko'rsatkich</th>
       ${ms.map(m => `<th class="num">${oyNom(m)}</th>`).join('')}
       <th class="num">Jami</th></tr></thead>

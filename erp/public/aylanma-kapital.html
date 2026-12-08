@@ -161,7 +161,7 @@ function draw() {
     return x ? x.som : 0;
   };
 
-  $('body').innerHTML = `<div style="overflow-x:auto"><table class="wc">
+  $('body').innerHTML = `<div style="overflow-x:auto"><table data-nosort class="wc">
     <thead><tr><th>Ko'rsatkich</th>
       ${r.map(x => `<th class="num">${d8(x.on_date)}</th>`).join('')}</tr></thead>
     <tbody>
