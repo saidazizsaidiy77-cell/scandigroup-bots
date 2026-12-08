@@ -1553,7 +1553,13 @@ const FURN_KERAK = `
          SUM(i.qty)::int AS qty,
          EXISTS (SELECT 1 FROM material_moves mv
                   WHERE mv.to_kind = 'order' AND mv.to_id = i.order_id
-                    AND mv.product_id = i.product_id AND mv.status = 'ok') AS berildi
+                    AND mv.product_id = i.product_id AND mv.status = 'ok') AS berildi,
+         --  Shu buyurtmadagi shu mahsulotning konverlari (zavod qarori,
+         --  2026-12): furnitura qaysi konverga ketganini ko'rish uchun.
+         (SELECT ARRAY_AGG(DISTINCT u.conveyor_no ORDER BY u.conveyor_no)
+            FROM production_units u JOIN orders o2 ON o2.order_no = u.order_no
+           WHERE o2.id = i.order_id AND u.product_id = i.product_id
+             AND u.status <> 'cancelled') AS konverlar
     FROM order_items i
     JOIN products p       ON p.id = i.product_id
     JOIN product_groups g ON g.id = p.group_id AND g.needs_hardware
@@ -1901,7 +1907,7 @@ router.get('/furn/orders', need(...VIEW), wrap(async (req, res) => {
        SELECT o.id, o.order_no, o.shipped_on, c.name AS customer,
               (SELECT json_agg(json_build_object('product', k.product,
                  'product_type', k.product_type, 'qty', k.qty,
-                 'berildi', k.berildi) ORDER BY k.product)
+                 'berildi', k.berildi, 'konverlar', k.konverlar) ORDER BY k.product)
                  FROM k WHERE k.order_id = o.id) AS items,
               (SELECT json_agg(json_build_object('material', x.material,
                  'uom', x.uom, 'qty', x.qty) ORDER BY x.material)
@@ -1919,8 +1925,14 @@ router.get('/furn/orders', need(...VIEW), wrap(async (req, res) => {
                          AND mv.status = 'ok')
           AND ($1::date IS NULL OR o.shipped_on >= $1)
           AND ($2::date IS NULL OR o.shipped_on <= $2)
+          --  Konver (yoki zakaz) raqami bo'yicha qidiruv
+          AND ($3::text IS NULL OR o.order_no ILIKE '%' || $3 || '%'
+               OR EXISTS (SELECT 1 FROM production_units u
+                           WHERE u.order_no = o.order_no
+                             AND u.conveyor_no ILIKE '%' || $3 || '%'))
         ORDER BY o.shipped_on DESC NULLS LAST, o.id DESC
-        LIMIT 500`, [req.query.from || null, req.query.to || null]);
+        LIMIT 500`, [req.query.from || null, req.query.to || null,
+                     String(req.query.q || '').trim() || null]);
     return res.json({ rows });
   }
   const { rows } = await db.query(
@@ -1949,17 +1961,34 @@ router.get('/furn/order/:id', need(...VIEW), wrap(async (req, res) => {
   const [items, moves] = await Promise.all([
     db.query(`SELECT * FROM (${FURN_KERAK}) k WHERE k.order_id = $1
                ORDER BY k.product`, [o.id]),
+    //  ★ NARX VA SUMMA (zavod qarori, 2026-12) — tannarxdagi bilan bir
+    //  xil: qatorning o'z narxi, bo'lmasa manba omborning o'rtacha kirim
+    //  narxi. Faqat narx huquqi borida (`SARF_NARX`).
     db.query(
-      `SELECT mv.id, mv.product_id, mv.qty, mv.moved_on, mv.status,
+      `WITH ortacha AS (
+         SELECT place_id, material_id,
+                SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
+                / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
+                  AS price
+           FROM v_material_flow WHERE kind = 'warehouse'
+          GROUP BY place_id, material_id)
+       SELECT mv.id, mv.product_id, mv.qty, mv.moved_on, mv.status,
               m.name AS material, m.code, m.uom, w.name AS warehouse,
-              wk.name AS worker
+              wk.name AS worker,
+              COALESCE(mv.price_usd, a.price)::numeric(16,4) AS price
          FROM material_moves mv
          JOIN materials m ON m.id = mv.material_id
          LEFT JOIN warehouses w ON w.id = mv.from_id AND mv.from_kind = 'warehouse'
          LEFT JOIN workers wk   ON wk.id = mv.worker_id
+         LEFT JOIN ortacha a    ON a.place_id = mv.from_id
+                               AND a.material_id = mv.material_id
+                               AND mv.from_kind = 'warehouse'
         WHERE mv.to_kind = 'order' AND mv.to_id = $1
         ORDER BY mv.id`, [o.id]),
   ]);
+  if (!SARF_NARX.some((p) => req.user.permissions.includes(p))) {
+    moves.rows.forEach((r) => { delete r.price; });
+  }
   res.json({ order: o, items: items.rows, moves: moves.rows,
              warehouse: await furnOmbor(db, req, null).catch(() => null) });
 }));
