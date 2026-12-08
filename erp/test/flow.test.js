@@ -14469,6 +14469,15 @@ test('foyda-zarar: tannarx chiqqan oyda, ta\'minotchiga to\'lov chiqmaydi', asyn
     .find((x) => x.id === z.id);
   assert.ok(chq, 'chiqib ketganlar ro\'yxatida');
   assert.equal(Number(chq.materials[0].qty), 6);
+  //  ★ Mahsulot yonida konver raqami; konver bo'yicha qidiruv
+  assert.ok(chq.items.some((i) => (i.konverlar || []).includes(u.conveyor_no)), 'konver');
+  const qid = async (q) => (await admin('GET',
+    '/api/materials/furn/orders?tab=shipped&q=' + encodeURIComponent(q))).body.rows;
+  assert.ok((await qid(u.conveyor_no)).some((x) => x.id === z.id), 'konver bilan topildi');
+  assert.ok(!(await qid('YOQ-KONVER-999')).some((x) => x.id === z.id));
+  //  Oynada har qatorning narxi (furnitura donasi 2 $)
+  const fo = (await admin('GET', '/api/materials/furn/order/' + z.id)).body;
+  assert.equal(Number(fo.moves[0].price), 2);
 
   const pl = (await admin('GET', '/api/cash/pl?from=2032-04&to=2032-04')).body;
   const cogs = pl.rows.filter((r) => r.kind === 'cogs');

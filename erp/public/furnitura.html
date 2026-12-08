@@ -44,23 +44,25 @@ const yozadi = () => App.can('materials.manage', 'production.manage');
 
 //  ★ IKKI TAB (zavod qarori, 2026-11): navbat va CHIQIB KETGAN — navbat
 //  chiqarilgach bo'shaydi, «nima berdik» degan savol esa qoladi.
-let tab = 'kut', fFrom = '', fTo = '';
+let tab = 'kut', fFrom = '', fTo = '', fQ = '';
 function tabs() {
   $('tabs').innerHTML = [['kut', 'Kutmoqda'], ['chiqdi', 'Chiqib ketgan'],
     ...(App.can('sales.fix') ? [['eski', 'Eski chiqim (fayldan)']] : [])]
     .map(([k, t]) => `<button class="${tab === k ? 'primary' : ''}"
       onclick="tab='${k}';load()">${t}</button>`).join('')
     + (tab === 'chiqdi' ? `<span style="flex:1"></span>
+      <input placeholder="Konver yoki zakaz raqami" value="${esc(fQ)}" style="max-width:240px"
+        onchange="fQ=this.value.trim();load()">
       <input type="date" value="${fFrom}" onchange="fFrom=this.value;load()">
       <input type="date" value="${fTo}" onchange="fTo=this.value;load()">` : '');
 }
 
 async function loadChiqdi() {
   let d;
-  try { d = await App.api(`/api/materials/furn/orders?tab=shipped&from=${fFrom}&to=${fTo}`); }
+  try { d = await App.api(`/api/materials/furn/orders?tab=shipped&from=${fFrom}&to=${fTo}&q=${encodeURIComponent(fQ)}`); }
   catch (e) { $('body').innerHTML = `<p class="late">${esc(e.message)}</p>`; return; }
   $('body').innerHTML = !d.rows.length
-    ? '<p class="muted">Furniturasi yozilib chiqib ketgan buyurtma yo\'q.</p>'
+    ? `<p class="muted">${fQ ? 'Bu raqam bo\'yicha topilmadi.' : 'Furniturasi yozilib chiqib ketgan buyurtma yo\'q.'}</p>`
     : `<div class="tbox"><table><thead><tr><th>Chiqdi</th><th>Zakaz</th><th>Mijoz</th>
         <th>Mahsulotlar</th><th>Berilgan furnitura</th></tr></thead><tbody>
       ${d.rows.map((o) => `<tr class="click" onclick="och(${o.id})">
@@ -68,7 +70,10 @@ async function loadChiqdi() {
         <td><b>${esc(o.order_no)}</b></td>
         <td>${esc(o.customer || '')}</td>
         <td>${(o.items || []).map((i) => `${i.berildi ? '✓' : '<span class="late">✗</span>'} ${esc(i.product)}
-          <span class="muted">· ${esc(i.product_type)} · ${i.qty}</span>`).join('<br>')}</td>
+          <span class="muted">· ${esc(i.product_type)} · ${i.qty}</span>${(i.konverlar || []).length
+            ? `<div class="muted" style="font-size:12px;margin-left:16px">Konver: ${i.konverlar.map((k) =>
+                fQ && k.toLowerCase().includes(fQ.toLowerCase()) ? `<b>${esc(k)}</b>` : esc(k)).join(', ')}</div>`
+            : ''}`).join('<br>')}</td>
         <td style="font-size:12.5px">${(o.materials || []).map((m) => `${esc(m.material)}
           <span class="muted">· ${n3(m.qty)} ${esc(m.uom || '')}</span>`).join('<br>')}</td>
       </tr>`).join('')}</tbody></table></div>`;
@@ -117,8 +122,12 @@ function chiz() {
     </div></div>`;
 }
 
+const pul = (v) => Number(v || 0).toLocaleString('ru-RU',
+  { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function blok(it) {
   const mv = O.moves.filter((m) => m.product_id === it.product_id);
+  //  Narx faqat huquqi borida keladi (server o'chiradi)
+  const narxBor = O.moves.some((m) => 'price' in m);
   const q = qator[it.product_id] || [];
   return `<div class="card" style="margin-top:12px">
     <h3 style="margin:0 0 8px;font-size:15px">${esc(it.product)}
@@ -128,10 +137,15 @@ function blok(it) {
         ? ' style="opacity:.5;text-decoration:line-through"' : ''}>
       <td>${esc(m.material)}${m.code ? ` <span class="muted">${esc(m.code)}</span>` : ''}</td>
       <td class="num">${n3(m.qty)} <span class="muted">${esc(m.uom || '')}</span></td>
+      ${narxBor ? `<td class="num muted">${m.price == null ? '—' : pul(m.price)}</td>
+      <td class="num">${m.price == null ? '<span class="late">narxsiz</span>' : pul(m.qty * m.price)}</td>` : ''}
       <td class="muted">${d8(m.moved_on)} · ${esc(m.worker || '')}</td>
       <td>${m.status === 'ok' && yozadi() && O.order.status !== 'shipped'
         ? `<button class="ic" title="Bekor qilish" onclick="bekor(${m.id})">×</button>` : ''}</td>
-    </tr>`).join('')}</tbody></table>` : ''}
+    </tr>`).join('')}${narxBor ? `<tr><td><b>Jami, $</b></td><td></td><td></td>
+      <td class="num"><b>${pul(mv.filter((m) => m.status === 'ok')
+        .reduce((a, m) => a + Number(m.qty) * Number(m.price || 0), 0))}</b></td>
+      <td></td><td></td></tr>` : ''}</tbody></table>` : ''}
     ${yozadi() && O.order.status === 'to_ship' ? `
       ${q.map((r, i) => `<div class="row" style="gap:8px;margin-top:6px">
         <span style="flex:1">${esc(r.name)} <span class="muted">· omborda ${n3(r.bor)} ${esc(r.uom || '')}</span></span>
