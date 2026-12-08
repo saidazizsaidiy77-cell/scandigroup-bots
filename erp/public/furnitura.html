@@ -16,7 +16,9 @@
   <div class="row"><span class="row" id="erpUser"></span></div>
 </div>
 
-<div class="card">
+<div id="printHead" class="print-only print-head"></div>
+
+<div class="card no-print">
   <p class="muted" style="margin:0;max-width:900px">«Mijozga chiqarilsin» dagi
     buyurtmalar. Har mahsulotga (sp, penal, kamod) berilgan furniturani yozing —
     yozilmaguncha ombor mudiri buyurtmani chiqara olmaydi. Summasi buyurtma chiqib
@@ -54,7 +56,8 @@ function tabs() {
       <input placeholder="Konver yoki zakaz raqami" value="${esc(fQ)}" style="max-width:240px"
         onchange="fQ=this.value.trim();load()">
       <input type="date" value="${fFrom}" onchange="fFrom=this.value;load()">
-      <input type="date" value="${fTo}" onchange="fTo=this.value;load()">` : '');
+      <input type="date" value="${fTo}" onchange="fTo=this.value;load()">
+      <button onclick="royxatChop()">Chop etish</button>` : '');
 }
 
 async function loadChiqdi() {
@@ -116,7 +119,17 @@ function chiz() {
     <div class="modal">
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">${esc(o.order_no)} · ${esc(o.customer || '')}</h2>
-        <button onclick="yop()">✕</button></div>
+        <div class="row" style="gap:8px">
+          <button onclick="oynaChop()">Chop etish</button>
+          <button onclick="yop()">✕</button></div></div>
+      <div class="print-only print-head">
+        <div style="font-weight:600;letter-spacing:.08em">ZELTA PREMIUM</div>
+        <div style="font-size:15px;font-weight:600;margin-top:4px">Furnitura yuk xatiga ·
+          ${esc(o.order_no)}</div>
+        <div style="font-size:11px;margin-top:4px">Mijoz: ${esc(o.customer || '—')}
+          ${o.shipped_on ? ` · chiqdi ${d8(o.shipped_on)}` : ''} ·
+          ombor: ${esc(O.warehouse?.name || '—')} ·
+          ${new Date().toLocaleString('ru-RU')} · ${esc(App.me()?.name || '')}</div></div>
       <p class="muted" style="font-size:12.5px">Ombor: ${esc(O.warehouse?.name || '—')}</p>
       ${O.items.map((it) => blok(it)).join('')}
     </div></div>`;
@@ -133,10 +146,12 @@ function blok(it) {
     <h3 style="margin:0 0 8px;font-size:15px">${esc(it.product)}
       <span class="muted">· ${esc(it.product_type)} · ${it.qty} ta</span>
       ${it.berildi ? ' <span class="tag ok">yozilgan</span>' : ' <span class="tag warn">kutmoqda</span>'}</h3>
+    ${(it.konverlar || []).length ? `<div class="muted" style="font-size:12.5px;margin:-4px 0 8px">Konver:
+      ${it.konverlar.map(esc).join(', ')}</div>` : ''}
     ${mv.length ? `<table><tbody>${mv.map((m) => `<tr${m.status !== 'ok'
         ? ' style="opacity:.5;text-decoration:line-through"' : ''}>
       <td>${esc(m.material)}${m.code ? ` <span class="muted">${esc(m.code)}</span>` : ''}</td>
-      <td class="num">${n3(m.qty)} <span class="muted">${esc(m.uom || '')}</span></td>
+      <td class="num" style="white-space:nowrap">${n3(m.qty)} <span class="muted">${esc(m.uom || '')}</span></td>
       ${narxBor ? `<td class="num muted">${m.price == null ? '—' : pul(m.price)}</td>
       <td class="num">${m.price == null ? '<span class="late">narxsiz</span>' : pul(m.qty * m.price)}</td>` : ''}
       <td class="muted">${d8(m.moved_on)} · ${esc(m.worker || '')}</td>
@@ -203,6 +218,32 @@ async function bekor(id) {
 }
 
 function yop() { $('modal').innerHTML = ''; O = null; }
+
+//  ★ CHOP ETISH (zavod qarori, 2026-12). Oyna — bitta buyurtmaning
+//  furniturasi narx va summasi bilan; qog'ozga faqat oyna tushadi
+//  (`body.bosma`, talabnoma bilan bir xil yo'l). Ro'yxat — «Chiqib
+//  ketgan» tabi, tanlangan sana va qidiruv bilan.
+function oynaChop() {
+  document.body.classList.add('bosma');
+  const tozala = () => {
+    document.body.classList.remove('bosma');
+    window.removeEventListener('afterprint', tozala);
+  };
+  window.addEventListener('afterprint', tozala);
+  window.print();
+  //  Safari `afterprint` ni bermaydi — zaxira yo'l.
+  setTimeout(tozala, 1500);
+}
+function royxatChop() {
+  const filtr = [fFrom || fTo ? `${fFrom ? d8(fFrom) : '…'} – ${fTo ? d8(fTo) : '…'}` : 'barcha sanalar',
+    fQ ? `qidiruv: ${fQ}` : ''].filter(Boolean).join(' · ');
+  $('printHead').innerHTML = `
+    <div style="font-weight:600;letter-spacing:.08em">ZELTA PREMIUM</div>
+    <div style="font-size:15px;font-weight:600;margin-top:4px">Furnitura yuk xatiga — chiqib ketgan</div>
+    <div style="font-size:11px;margin-top:4px">${esc(filtr)} ·
+      ${new Date().toLocaleString('ru-RU')} · ${esc(App.me()?.name || '')}</div>`;
+  window.print();
+}
 
 // ─────────────────────────────────────────── ESKI FURNITURA CHIQIMI
 //  Zavod qarori (2026-11): biriktirish yo'q paytdagi chiqim fayldan —
