@@ -1954,7 +1954,7 @@ router.get('/furn/orders', need(...VIEW), wrap(async (req, res) => {
 
 router.get('/furn/order/:id', need(...VIEW), wrap(async (req, res) => {
   const o = (await db.query(
-    `SELECT o.id, o.order_no, o.status, o.due_on, c.name AS customer
+    `SELECT o.id, o.order_no, o.status, o.due_on, o.shipped_on, c.name AS customer
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
       WHERE o.id = $1`, [req.params.id])).rows[0];
   if (!o) return res.status(404).json({ error: 'Buyurtma topilmadi' });

@@ -535,7 +535,7 @@ tr.click:hover td{background:var(--surface-2)}
    oddiy oqimga tushishi va sahifalarga O'ZI bo'linishi kerak —
    aks holda faqat birinchi ekranga sig'gani bosilardi. */
 @media print{
-  body.bosma>*:not(#modalRoot){display:none!important}
+  body.bosma>*:not(#modalRoot):not(#modal){display:none!important}
   body.bosma .overlay{position:static;inset:auto;background:#fff;
     padding:0;display:block;overflow:visible}
   /*  Kenglik !important bilan: oynalar o'z kengligini INLINE style
