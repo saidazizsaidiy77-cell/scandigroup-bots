@@ -669,3 +669,9 @@ input.auto{color:var(--accent-ink)}
 .kjami b{font-size:20px;font-variant-numeric:tabular-nums}
 .kjami .kjnom{min-width:170px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .kbar + .kjami{margin-top:18px}
+
+/* ★ Sarlavha bosilsa saralanadi (`app.js`) — sichqoncha buni ko'rsatsin */
+thead th:not([onclick]){cursor:pointer;user-select:none}
+thead th .sort-ok{color:var(--accent-ink)}
+@media print{ thead th .sort-ok{display:none} }
+
