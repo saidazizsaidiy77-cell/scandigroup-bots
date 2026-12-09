@@ -3006,7 +3006,7 @@ async function tushumKpi(mon) {
 //
 //  ★ OY TUGAMAGAN BO'LSA — TENG KUNLAR. 10-dekabrda butun noyabr bilan
 //  solishtirilsa har mijoz «tushgan» bo'lib ko'rinardi. Shuning uchun
-//  joriy oyda 1..bugun o'tgan oyning 1..o'sha kuni bilan solishtiriladi
+//  joriy oyda 1..KECHA o'tgan oyning 1..o'sha kuni bilan solishtiriladi
 //  (o'tgan oy qisqa bo'lsa — uning oxirigacha), butun o'tgan oy esa
 //  alohida ustun (`prev_full`). O'tgan oy tanlansa — to'liq oylar.
 //  Doira dashboard bilan bir xil (`channelsOf`, `ownOf`).
@@ -3018,7 +3018,11 @@ router.get('/customers/compare', need(...READ), wrap(async (req, res) => {
     `WITH m AS (SELECT COALESCE($1::date, date_trunc('month', CURRENT_DATE)::date) AS m),
      x AS (
        SELECT m.m AS cur_from,
-              LEAST(CURRENT_DATE, (m.m + INTERVAL '1 month - 1 day')::date) AS cur_to,
+              --  ★ KECHAGACHA (zavod qarori, 2026-12): bugun hali tugamagan —
+              --  xodimga «bugun bilan chiqyapti» degan gap bo'lmasin. Oyning
+              --  1-kuni kecha o'tgan oyda, shuning uchun bitta kun (1-sana).
+              GREATEST(m.m, LEAST(CURRENT_DATE - 1,
+                                  (m.m + INTERVAL '1 month - 1 day')::date)) AS cur_to,
               (m.m - INTERVAL '1 month')::date AS prev_from,
               (m.m - INTERVAL '1 day')::date AS prev_full_to
          FROM m)
