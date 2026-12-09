@@ -95,6 +95,24 @@ const kunI = (d) => {
 const today   = () => kunI(new Date());
 const daysAgo = (n) => kunI(new Date(Date.now() - n * 864e5));
 
+//  ★ ESKI SANA FAQAT ADMINISTRATORDA (zavod qarori, 2026-12). Korpus
+//  tsex omborida sanoqdan keyin 50 ta smola noshka «paydo bo'ldi»:
+//  hujjat orqa sana bilan yozilsa qoldiq O'TMISHDA o'zgaradi va yopilgan
+//  oy buziladi. Ombor va xom ashyo hujjatining sanasi bugundan oldin
+//  bo'lsa (yoki o'tgan kungi hujjat bekor qilinsa / tuzatilsa) — faqat
+//  `admin` roli. Bo'sh sana — bugun, tekshiruv kerak emas.
+const isAdmin = (req) => (req.user?.roles || []).some((r) => r.code === 'admin');
+function eskiSana(req, sana, nima = 'Eski sana bilan') {
+  if (!sana) return;
+  //  Faqat TESTLAR uchun: eski testlar hujjatni qotgan sanalar bilan
+  //  (2026-09 ...) oddiy xodim nomidan yozadi. Railway'da qo'yilmaydi.
+  if (process.env.ERP_ESKI_SANA_OCHIQ === '1') return;
+  const s = String(sana).slice(0, 10);
+  if (s < today() && !isAdmin(req))
+    throw Object.assign(new Error(`${nima} (${s.split('-').reverse().join('.')}) `
+      + 'faqat administrator yoza oladi — bugungi sana bilan yozing'), { status: 403 });
+}
+
 // Pul va ombor tegadigan har amal audit jurnaliga tushadi.
 //
 // MUHIM: tranzaksiya ichidan chaqirilsa o'sha tranzaksiyaning `client` ini
@@ -129,4 +147,4 @@ async function kalit(key, client) {
   return String(rows[0]?.val || '').trim() !== '';
 }
 
-module.exports = { db, wrap, today, daysAgo, audit, kalit };
+module.exports = { db, wrap, today, daysAgo, audit, kalit, eskiSana, isAdmin };

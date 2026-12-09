@@ -12,7 +12,7 @@
 //  ombori xodimi yuritadi.
 // ============================================================================
 const express = require('express');
-const { db, wrap, audit, kalit } = require('../db');
+const { db, wrap, audit, kalit, eskiSana } = require('../db');
 const { need } = require('../auth');
 const notify = require('../notify');
 
@@ -768,6 +768,7 @@ router.get('/minus', need(...VIEW), wrap(async (req, res) => {
 //  qoldiqdan ajralib ketardi. «Qayerdan» i esa yashirilmaydi — u
 //  ochiq aytiladi: boshlang'ich qoldiq.
 router.post('/opening', need(...MANAGE), wrap(async (req, res) => {
+  eskiSana(req, req.body.on);
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
   const on = trim(req.body.on);
@@ -895,6 +896,7 @@ router.post('/opening', need(...MANAGE), wrap(async (req, res) => {
 //  doirasi bu yerda ham CHEGARA: id ni qo'lda yuborib boshqa tsexning
 //  omborini to'g'rilab bo'lmaydi.
 router.post('/adjust', need(...MANAGE), wrap(async (req, res) => {
+  eskiSana(req, req.body.on);
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
   //  Sabab MAJBURIY: tuzatish pulga tegadi (ombor qiymati o'zgaradi)
@@ -1211,6 +1213,7 @@ router.get('/unit/:id', need(...VIEW, 'materials.request'),
 //  hozircha bo'sh va talabnoma moduli hali yozilmagan.
 router.post('/unit/:id/consume', need('materials.request', ...MANAGE),
   wrap(async (req, res) => {
+  eskiSana(req, req.body.on);
   const mehmon = await sarfDoira(db, req, req.params.id, req.body.section_id);
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
@@ -1300,10 +1303,11 @@ router.post('/unit/:id/consume', need('materials.request', ...MANAGE),
 router.post('/consume/:id/cancel', need('materials.request', ...MANAGE),
   wrap(async (req, res) => {
   const mv = (await db.query(
-    `SELECT id, to_id, section_id FROM material_moves
+    `SELECT id, to_id, section_id, moved_on FROM material_moves
       WHERE id = $1 AND to_kind = 'unit' AND status = 'ok'`,
     [req.params.id])).rows[0];
   if (!mv) return res.status(404).json({ error: 'Sarf topilmadi' });
+  eskiSana(req, mv.moved_on, "O'tgan kungi sarfni bekor qilishni");
   await sarfQatorDoira(db, req, mv);
   await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE id = $1`,
                  [mv.id]);
@@ -1334,9 +1338,10 @@ router.post('/consume/:id/fix', need('materials.request', ...MANAGE),
   if (!sabab) return res.status(400).json({ error: 'Sababini yozing' });
   //  Doira tranzaksiyadan OLDIN: `konverDoira` hovuzdan o'qiydi (3-qoida)
   const bor = (await db.query(
-    `SELECT id, to_id, section_id FROM material_moves
+    `SELECT id, to_id, section_id, moved_on FROM material_moves
       WHERE id = $1 AND to_kind = 'unit' AND status = 'ok'`, [req.params.id])).rows[0];
   if (!bor) return res.status(404).json({ error: 'Sarf topilmadi' });
+  eskiSana(req, bor.moved_on, "O'tgan kungi sarfni tuzatishni");
   await sarfQatorDoira(db, req, bor);
   const client = await db.connect();
   try {
@@ -1421,12 +1426,13 @@ router.post('/consume/:id/restore', need('materials.request', ...MANAGE),
   try {
     await client.query('BEGIN');
     const mv = (await client.query(
-      `SELECT id, to_id, from_id, material_id, qty, section_id FROM material_moves
+      `SELECT id, to_id, from_id, material_id, qty, section_id, moved_on FROM material_moves
         WHERE id = $1 AND to_kind = 'unit' AND status = 'cancelled'
         FOR UPDATE`,
       [req.params.id])).rows[0];
     if (!mv) { const e = new Error('Bekor qilingan sarf topilmadi');
                e.status = 404; throw e; }
+    eskiSana(req, mv.moved_on, "O'tgan kungi sarfni tiklashni");
     await sarfQatorDoira(client, req, mv);
     //  Tiklash sarfni QAYTA ayiradi — ya'ni u yozishning o'zi bilan
     //  bir xil qoidaga bo'ysunadi. Aks holda bekor qilib, darrov
@@ -1451,7 +1457,8 @@ router.post('/moves/:id/restore', need(...MANAGE), wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const mv = (await client.query(
-      `SELECT m.id, w.name AS ombor, m.material_id, m.qty, m.from_kind, m.from_id
+      `SELECT m.id, w.name AS ombor, m.material_id, m.qty, m.from_kind, m.from_id,
+              m.moved_on
          FROM material_moves m
          JOIN warehouses w
            ON w.id = CASE WHEN m.to_kind = 'warehouse' THEN m.to_id ELSE m.from_id END
@@ -1468,6 +1475,7 @@ router.post('/moves/:id/restore', need(...MANAGE), wrap(async (req, res) => {
         + "talabnomaniki esa hujjatdan tiklanadi");
       e.status = 404; throw e;
     }
+    eskiSana(req, mv.moved_on, "O'tgan kungi qatorni tiklashni");
     //  Qator IKKI tomonlama: ombor QABUL QILUVCHI tomonda bo'lsa
     //  tiklash qoldiqni oshiradi (boshlang'ich qoldiq, sanoqdagi
     //  «hisobda yo'q edi») — unga to'siq kerak emas. Ombor
@@ -1495,7 +1503,7 @@ router.post('/moves/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
     await client.query('BEGIN');
     const mv = (await client.query(
       `SELECT m.id, w.name AS ombor, m.material_id, m.qty,
-              m.to_kind, m.to_id,
+              m.to_kind, m.to_id, m.moved_on,
               (m.from_kind = 'opening') AS boshlangich
          FROM material_moves m
          JOIN warehouses w
@@ -1513,6 +1521,7 @@ router.post('/moves/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
         + "hujjati o'z oynasidan, talabnomaniki esa hujjatdan bekor qilinadi");
       e.status = 404; throw e;
     }
+    eskiSana(req, mv.moved_on, "O'tgan kungi qatorni bekor qilishni");
     //  Bekor qilish TESKARI tomonga ishlaydi: ombor qabul qiluvchi
     //  tomonda bo'lsa (boshlang'ich qoldiq, «hisobda yo'q edi») bekor
     //  qilish o'sha kirimni qoldiqdan OLIB TASHLAYDI — ya'ni u ham
@@ -2176,6 +2185,7 @@ router.get('/receipts/:id', need(...VIEW), wrap(async (req, res) => {
 //  ta'minotchining qarzini oshirmasdi va farqi faqat oy oxirida,
 //  solishtirma dalolatnomada bilinardi.
 router.post('/receipts', need(...MANAGE), wrap(async (req, res) => {
+  eskiSana(req, req.body.doc_on);
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
 
@@ -2304,7 +2314,7 @@ router.post('/receipts/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const r = (await client.query(
-      `SELECT r.id, r.doc_no FROM mat_receipts r
+      `SELECT r.id, r.doc_no, r.doc_on FROM mat_receipts r
          JOIN warehouses w ON w.id = r.warehouse_id
         WHERE r.id = $1 AND r.status = 'ok'
           AND ($2::int[] IS NULL
@@ -2312,6 +2322,7 @@ router.post('/receipts/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
         FOR UPDATE OF r`,
       [req.params.id, whDoira(req)])).rows[0];
     if (!r) throw new Error('Kirim hujjati topilmadi');
+    eskiSana(req, r.doc_on, "O'tgan kungi kirimni bekor qilishni");
 
     //  Kirimni bekor qilish uning qatorlarini qoldiqdan olib
     //  tashlaydi, ya'ni har qator CHIQIM bo'lib ishlaydi va o'sha
@@ -2400,6 +2411,7 @@ router.get('/returns/:id', need(...VIEW), wrap(async (req, res) => {
 }));
 
 router.post('/returns', need(...MANAGE), wrap(async (req, res) => {
+  eskiSana(req, req.body.doc_on);
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
 
@@ -2532,7 +2544,7 @@ router.post('/returns/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const r = (await client.query(
-      `SELECT r.id, r.doc_no FROM mat_returns r
+      `SELECT r.id, r.doc_no, r.doc_on FROM mat_returns r
          JOIN warehouses w ON w.id = r.warehouse_id
         WHERE r.id = $1 AND r.status = 'ok'
           AND ($2::int[] IS NULL
@@ -2540,6 +2552,7 @@ router.post('/returns/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
         FOR UPDATE OF r`,
       [req.params.id, whDoira(req)])).rows[0];
     if (!r) throw new Error('Qaytarish hujjati topilmadi');
+    eskiSana(req, r.doc_on, "O'tgan kungi qaytarishni bekor qilishni");
 
     await client.query(
       `UPDATE material_moves SET status = 'cancelled'
@@ -3268,6 +3281,7 @@ router.post('/requests/:id/ready', need(...MANAGE), wrap(async (req, res) => {
 //  qolardi.
 router.post('/requests/:id/done', need('materials.request', ...MANAGE),
   wrap(async (req, res) => {
+  eskiSana(req, req.body.on);
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -3534,6 +3548,7 @@ router.get('/sales/:id', need(...MANAGE), wrap(async (req, res) => {
 }));
 
 router.post('/sales', need(...MANAGE), wrap(async (req, res) => {
+  eskiSana(req, req.body.doc_on);
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
   const ccy  = req.body.ccy === 'UZS' ? 'UZS' : 'USD';
@@ -3633,13 +3648,14 @@ router.post('/sales/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const x = (await client.query(
-      `SELECT x.id, x.doc_no FROM mat_sales x
+      `SELECT x.id, x.doc_no, x.doc_on FROM mat_sales x
          JOIN warehouses w ON w.id = x.warehouse_id
         WHERE x.id = $1 AND x.status = 'ok'
           AND ($2::int[] IS NULL
                OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))
         FOR UPDATE OF x`, [req.params.id, whDoira(req)])).rows[0];
     if (!x) throw new Error('Sotuv hujjati topilmadi');
+    eskiSana(req, x.doc_on, "O'tgan kungi sotuvni bekor qilishni");
     await client.query(`UPDATE material_moves SET status = 'cancelled'
                          WHERE doc_kind = 'mat_sale' AND doc_id = $1`, [x.id]);
     await client.query(

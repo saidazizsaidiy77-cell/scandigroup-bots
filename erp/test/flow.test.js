@@ -12,6 +12,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const H = require('./helper');
+//  Eski testlar qotgan sanalar bilan yozadi (izoh: db.js, `eskiSana`);
+//  qoidaning o'zi alohida testda tekshiriladi.
+process.env.ERP_ESKI_SANA_OCHIQ = '1';
 
 //  Kelajakdagi sana HISOBLANADI, yozib qo'yilmaydi. Ishlab chiqarishdagi
 //  konverning omborga tushish sanasi BUGUNDAN sanaladi (marshrut zanjiri),
@@ -15677,6 +15680,39 @@ test('xom ashyo sotuvi: ombor kamayadi, yangi xaridor qarzi, foyda-zarar qatori'
   assert.equal(await qoldiq(), 10);
   assert.equal(await bal(), 0);
   assert.equal(await pl('income'), 0);
+});
+
+test('eski sana: ombor hujjatini orqa sana bilan faqat administrator yozadi', async () => {
+  //  ★ ZAVOD QARORI (2026-12): sanoqdan keyin qoldiq o'tmishda o'zgarmasin
+  delete process.env.ERP_ESKI_SANA_OCHIQ;
+  try {
+    const xom = await xodim('Sinov eski sana xodim', 'xom_ombor');
+    const wh = (await H.id(`SELECT id FROM warehouses WHERE code = 'XOM'`)).id;
+    await admin('POST', '/api/purchasing/suppliers', { name: 'Sinov Eski Sana Tam', category: 'MDF' });
+    const tam = (await H.id(`SELECT id FROM suppliers WHERE name = 'Sinov Eski Sana Tam'`)).id;
+    const m = (await xom('POST', '/api/materials',
+      { name: 'Sinov Eski Sana MDF', uom: 'list', category: 'MDF' })).body;
+    const kirim = (who, doc_on) => who('POST', '/api/materials/receipts', {
+      supplier_id: tam, warehouse_id: wh, doc_on, ccy: 'USD',
+      items: [{ material_id: m.id, qty: 5, price: 10 }] });
+    //  Xodim: kecha — yo'q, bugun — ha
+    const eski = await kirim(xom, kun(-1));
+    assert.equal(eski.status, 403, eski.text);
+    assert.match(eski.body.error, /faqat administrator/);
+    assert.equal((await kirim(xom, kun(0))).status, 200);
+    assert.equal((await kirim(xom, null)).status, 200, 'sanasiz — bugun');
+    //  Sanoq tuzatishi ham
+    assert.equal((await xom('POST', '/api/materials/adjust', { on: kun(-3), note: 'x',
+      items: [{ warehouse_id: wh, material_id: m.id, to_qty: 0 }] })).status, 403);
+    //  Administrator — mumkin
+    const ad = await kirim(admin, kun(-1));
+    assert.equal(ad.status, 200, ad.text);
+    //  O'tgan kungi hujjatni xodim bekor qila olmaydi, administrator — ha
+    assert.equal((await xom('POST', `/api/materials/receipts/${ad.body.id}/cancel`, {})).status, 403);
+    assert.equal((await admin('POST', `/api/materials/receipts/${ad.body.id}/cancel`, {})).status, 200);
+  } finally {
+    process.env.ERP_ESKI_SANA_OCHIQ = '1';
+  }
 });
 
 test('yakun', async () => {

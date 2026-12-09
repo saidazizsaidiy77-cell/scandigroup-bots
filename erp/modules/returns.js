@@ -24,7 +24,7 @@
 //  ★ SUMMA — SOTILGAN NARX (yuk xatidan, `unit_price`), hujjat
 //  yozilganda qotadi: mijoz qancha to'lagan bo'lsa shuncha qaytadi.
 const express = require('express');
-const { db, wrap, audit } = require('../db');
+const { db, wrap, audit, eskiSana } = require('../db');
 const { need, ownOf } = require('../auth');
 const notify = require('../notify');
 const { refreshStock } = require('./units');
@@ -180,6 +180,7 @@ router.post('/', need(...WRITE), wrap(async (req, res) => {
 
 router.post('/:id/accept', need(...ACCEPT), wrap(async (req, res) => {
   const on = /^\d{4}-\d{2}-\d{2}$/.test(req.body.on || '') ? req.body.on : null;
+  eskiSana(req, on);
   const tanlov = new Map((Array.isArray(req.body.items) ? req.body.items : [])
     .map((x) => [Number(x.id), x]));
   const client = await db.connect();
