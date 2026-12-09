@@ -17,7 +17,7 @@
 //  kazirok nomi ham, raqam ham yo'q.
 // ============================================================================
 const express = require('express');
-const { db, wrap, audit } = require('../db');
+const { db, wrap, audit, eskiSana } = require('../db');
 const { need } = require('../auth');
 
 const router = express.Router();
@@ -182,6 +182,7 @@ router.post('/receipts', need(...MANAGE), wrap(async (req, res) => {
       [req.body.warehouse_id])).rows[0];
     if (!wh) throw new Error('Qaysi omborga kirishi tanlanmagan');
     const sana = SANA(req.body.doc_on);
+    eskiSana(req, sana);
 
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('toll_receipt_no'))`);
     const doc_no = await nextNo(client);
@@ -279,9 +280,10 @@ router.post('/receipts/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const r = (await client.query(
-      `SELECT id, doc_no FROM toll_receipts WHERE id = $1 AND status = 'ok' FOR UPDATE`,
+      `SELECT id, doc_no, doc_on FROM toll_receipts WHERE id = $1 AND status = 'ok' FOR UPDATE`,
       [req.params.id])).rows[0];
     if (!r) throw new Error('Hujjat topilmadi');
+    eskiSana(req, r.doc_on, "O'tgan kungi hujjatni bekor qilishni");
     const chiq = (await client.query(
       `SELECT m.material_id, m.qty, m.to_id, mt.name FROM material_moves m
          JOIN materials mt ON mt.id = m.material_id

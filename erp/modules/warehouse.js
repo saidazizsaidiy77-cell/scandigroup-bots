@@ -14,7 +14,7 @@
 //  (ishlab chiqarish boshlig'i va direktor ham qoldiqni ko'radi).
 // ============================================================================
 const express = require('express');
-const { db, wrap, audit, today } = require('../db');
+const { db, wrap, audit, today, eskiSana } = require('../db');
 const { need } = require('../auth');
 const { clonePart, scopeOf, sonniTogrila, birlashtir,
         refreshStock } = require('./units');
@@ -950,6 +950,7 @@ router.post('/fg/count', need('warehouse.manage', 'production.manage'),
     const kun = String(req.body.on || '').trim() || null;
     if (kun && !/^\d{4}-\d{2}-\d{2}$/.test(kun)) throw bad("Sana noto'g'ri");
     if (kun && kun > today()) throw bad('Sanoq kuni kelajakda bo\'lmaydi');
+    eskiSana(req, kun);
 
     const client = await db.connect();
     try {
@@ -1483,6 +1484,7 @@ router.post('/fg/moves', need('warehouse.move', 'warehouse.manage',
 //  lekin o'z hujjatini tasdiqlay olmaydi.
 router.post('/fg/returns/:id/confirm', need(...RET, 'warehouse.view'),
   wrap(async (req, res) => {
+    eskiSana(req, req.body.on);
     const client = await db.connect();
     try {
       await client.query('BEGIN');
@@ -1564,6 +1566,7 @@ router.post('/fg/returns/:id/confirm', need(...RET, 'warehouse.view'),
 //  Konverning bir qismi qaytayotgan bo'lsa shu yerda bo'linadi.
 router.post('/fg/returns/:id/accept', need(...RET),
   wrap(async (req, res) => {
+    eskiSana(req, req.body.on);
     const client = await db.connect();
     try {
       await client.query('BEGIN');
