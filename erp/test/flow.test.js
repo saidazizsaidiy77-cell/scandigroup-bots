@@ -10496,7 +10496,7 @@ test('to\'rtala panel ham ochiladi — doirasi bor xodimda ham', async () => {
   //  (chiqib ketgan − qabul qilingan qaytarish, 1..bugun) va zerkalodagi
   //  turkumli mijoz summasi bilan bir xil manbadan.
   const cm = (await admin('GET', '/api/sales/customers/compare')).body;
-  assert.ok(Array.isArray(cm.rows) && cm.rows.length > 0, 'solishtirish qatorlari');
+  assert.ok(Array.isArray(cm.rows), 'solishtirish qatorlari');
   const { db: cdb } = require('../db');
   const mustaqil = (await cdb.query(
     `SELECT (SELECT COALESCE(SUM(total_amount), 0) FROM production_units
@@ -10508,6 +10508,9 @@ test('to\'rtala panel ham ochiladi — doirasi bor xodimda ham', async () => {
   assert.equal(cm.rows.reduce((a, r) => a + Number(r.cur), 0).toFixed(2),
                Number(mustaqil).toFixed(2), 'shu oy savdosi');
   assert.ok(cm.prev_to <= cm.prev_full_to && cm.prev_from < cm.cur_from);
+  //  ★ Bugun hisobga kirmaydi — kechagacha (oyning 1-kunidan tashqari)
+  const { today: tdy } = require('../db');
+  assert.ok(cm.cur_to < tdy() || cm.cur_to === cm.cur_from, 'kechagacha');
   //  O'tgan oy tanlansa — to'liq oylar.
   const cmOtgan = (await admin('GET', '/api/sales/customers/compare?mon='
     + cm.prev_from.slice(0, 7))).body;
