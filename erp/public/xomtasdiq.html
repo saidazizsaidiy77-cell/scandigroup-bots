@@ -156,11 +156,8 @@ async function tafsilot(r) {
     j.qty += Number(x.qty);
     //  ★ KIM KIRITGANI (zavod qarori, 2026-11): xato sarf topilganda
     //  savol «kim yozdi» — har xodim o'z soni va kuni bilan
-    const kk = x.worker || '—';
-    const kv = j.kim.get(kk) || { qty: 0, kun: x.moved_on };
-    kv.qty += Number(x.qty);
-    if (x.moved_on > kv.kun) kv.kun = x.moved_on;
-    j.kim.set(kk, kv);
+    //  Har QATOR alohida — ✎ bilan o'sha qatorni tuzatish uchun
+    j.kim.set(x.id, { kim: x.worker || '—', qty: Number(x.qty), kun: x.moved_on });
     if (x.price == null) j.narxsiz = true; else j.summa += Number(x.qty) * Number(x.price);
     jami.set(x.material_id, j);
   }
@@ -174,11 +171,34 @@ async function tafsilot(r) {
       <td>${esc(j.material)}</td><td class="num">${usd(j.qty)} ${esc(j.uom || '')}</td>
       <td class="num">${usd(j.qty / dona)}</td>
       <td class="num">${j.narxsiz ? '<span class="late">narx yo\'q</span>' : usd(j.summa)}</td>
-      <td style="font-size:12px">${[...j.kim].map(([k, v]) => `${esc(k)} — ${usd(v.qty)}`
-        + `<span class="muted"> · ${sana(v.kun)}</span>`).join('<br>')}</td></tr>`).join('')}
+      <td style="font-size:12px">${[...j.kim].map(([id, v]) => `${esc(v.kim)} — ${usd(v.qty)}`
+        + `<span class="muted"> · ${sana(v.kun)}</span>`
+        + (hammasi ? '' : ` <button title="Sonini tuzatish (ortiqcha sarf)" style="padding:1px 7px"
+            onclick="sarfTuz(${r.id}, ${id}, ${v.qty})">✎</button>`)).join('<br>')}</td></tr>`).join('')}
     </tbody></table>
-    <a href="/konver.html?no=${encodeURIComponent(r.conveyor_no)}" target="_blank">Konver pasporti →</a>`
+    <a href="/konver.html?no=${encodeURIComponent(r.conveyor_no)}" target="_blank">Konver pasporti
+      (+ Xom ashyo) →</a>`
     : `<p class="late">Bu konverga xom ashyo umuman yozilmagan.</p>`;
+}
+
+//  ★ ORTIQCHA SARFNI TUZATISH (zavod qarori, 2026-12): tasdiqlovchi
+//  qatorning sonini kamaytiradi — farq o'z omboriga qaytadi; 0 — bekor.
+//  Sabab audit jurnalida qoladi (`/consume/:id/fix`).
+async function sarfTuz(unitId, id, eski) {
+  const v = prompt(`To'g'ri soni (hozir ${usd(eski)}). 0 — butunlay bekor, `
+    + 'farq o\'z omboriga qaytadi:', String(eski));
+  if (v == null) return;
+  const qty = Number(String(v).replace(',', '.').replace(/\s/g, ''));
+  if (!(qty >= 0) || String(v).trim() === '') return msg('Sonini yozing');
+  const reason = prompt('Nega tuzatilmoqda? (sabab audit jurnalida qoladi)');
+  if (reason == null) return;
+  if (!reason.trim()) return msg('Sababini yozing');
+  try {
+    await App.api('/api/materials/consume/' + id + '/fix', { method: 'POST',
+      body: JSON.stringify({ qty, reason }) });
+    msg('Sarf tuzatildi', true);
+    await load();
+  } catch (e) { msg(e.message); }
 }
 
 async function maqul(id) {

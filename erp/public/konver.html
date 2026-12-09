@@ -178,7 +178,8 @@ async function sarf(d) {
   SARF.unitId = bolak ? bolak.id : null;
   const narx = SARF.narx;
   //  ✎ — sarfni yozadigan huquqda; doira SERVERDA (`/consume/:id/fix`)
-  const tuz = App.can('materials.request', 'materials.manage', 'production.manage');
+  const tuz = App.can('materials.request', 'materials.manage', 'production.manage',
+                      'production.matcheck');
   const ok = SARF.rows.filter((r) => r.status === 'ok');
   //  Material bo'yicha jami — tekshiruvning savoli «nima, qancha ketdi».
   const jam = new Map();
@@ -199,14 +200,15 @@ async function sarf(d) {
       margin-bottom:10px">
       <h2 style="margin:0">Xom ashyo sarfi</h2>
       <div class="row no-print" style="gap:8px">
-        ${App.can('sales.fix') && SARF.unitId ? `<button onclick="xqOch()">+ Xom ashyo</button>` : ''}
+        ${App.can('sales.fix', 'production.matcheck') && SARF.unitId
+          ? `<button onclick="xqOch()">+ Xom ashyo</button>` : ''}
         ${SARF.rows.length ? `<button onclick="sarfChop()">Chop etish</button>` : ''}</div>
     </div>
     <div id="sarfHead" class="print-only print-head"></div>
     ${!SARF.rows.length && !furn.length
       ? `<p class="muted" style="font-size:13px">Bu konverga hali xom ashyo
            biriktirilmagan. Sarf tsex ekranidagi ▣ tugmasidan yoziladi;
-           tsexdan chiqqaniga — administrator «+ Xom ashyo» dan.</p>`
+           tsexdan chiqqaniga — «+ Xom ashyo» dan (administrator va xom ashyo tasdiqlovchisi).</p>`
       : `<div class="tbox"><table>
         <thead><tr><th>Sana</th><th>Material</th><th class="num">Soni</th>
           <th class="num">Donaga</th><th>Ombor · bo'lim</th><th>Kim</th>

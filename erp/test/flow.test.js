@@ -14753,6 +14753,24 @@ test("xom ashyo tasdig'i: T/M omborga kirishdan oldin", async () => {
   assert.equal(det.status, 200, det.text);
   assert.equal(det.body.narx, true);
 
+  //  ★ ORTIQCHA SARFNI TASDIQLOVCHI TUZATADI (zavod qarori, 2026-12) —
+  //  sarf o'tgan kunda yozilgan bo'lsa ham (eski sana qoidasidan istisno)
+  const sarfQ = await H.id(
+    `INSERT INTO material_moves (material_id, qty, from_kind, from_id, to_kind, to_id, moved_on)
+     VALUES ((SELECT id FROM materials ORDER BY id LIMIT 1), 10, 'warehouse',
+             (SELECT id FROM warehouses WHERE code = 'XOM'), 'unit', $1, $2) RETURNING id`,
+    [a.id, kun(-5)]);
+  delete process.env.ERP_ESKI_SANA_OCHIQ;
+  try {
+    assert.equal((await qodir('POST', `/api/materials/consume/${sarfQ.id}/fix`,
+      { qty: 4 })).status, 400, 'sababsiz emas');
+    const tz = await qodir('POST', `/api/materials/consume/${sarfQ.id}/fix`,
+      { qty: 4, reason: 'ortiqcha yozilgan' });
+    assert.equal(tz.status, 200, tz.text);
+    assert.equal(Number((await H.id(`SELECT qty FROM material_moves WHERE id = $1`,
+      [sarfQ.id])).qty), 4);
+  } finally { process.env.ERP_ESKI_SANA_OCHIQ = '1'; }
+
   //  Rad — sababsiz bo'lmaydi; sabab bilan tsexga qaytadi
   assert.equal((await qodir('POST', '/api/units/mat-check/reject',
     { unit_id: a.id })).status, 400);

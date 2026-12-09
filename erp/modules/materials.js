@@ -1030,6 +1030,20 @@ async function mehmonBolim(q, req, unitId, sectionId) {
     [unitId, Number(sectionId) || 0, d.length ? d : null])).rows[0] || null;
 }
 
+//  ★ XOM ASHYO TASDIG'IDA TUZATISH (zavod qarori, 2026-12). Tasdiqlovchi
+//  (`production.matcheck`) T/M omborga jo'natilgan, hali tasdiqlanmagan
+//  konverning ORTIQCHA sarfini tuzatadi — sarf o'tgan kunda yozilgan
+//  bo'lsa ham (eski sana qoidasidan istisno: konver hali ochiq).
+async function tasdiqdaTuzatadi(q, req, unitId) {
+  if (!req.user.permissions.includes('production.matcheck')) return false;
+  return (await q.query(
+    `SELECT 1 FROM production_units u
+       JOIN production_units k ON lower(k.conveyor_no) = lower(u.conveyor_no)
+      WHERE u.id = $1 AND k.status = 'production'
+        AND k.handover_on IS NOT NULL AND k.mat_ok_at IS NULL`,
+    [unitId])).rowCount > 0;
+}
+
 //  Konverning o'z doirasi YOKI begona bo'lim — ikkalasidan biri.
 async function sarfDoira(q, req, unitId, sectionId) {
   const m = await mehmonBolim(q, req, unitId, sectionId);
@@ -1327,7 +1341,7 @@ router.post('/consume/:id/cancel', need('materials.request', ...MANAGE),
 //  auditda (`consume-fix`). Doira bekor qilish bilan BITTA (`sarfDoira`
 //  — konverning egasi tsexi, joyi emas). Ko'paytirishda ombor to'sig'i
 //  faqat FARQQA qo'yiladi: eski soni allaqachon qoldiqdan ayirilgan.
-router.post('/consume/:id/fix', need('materials.request', ...MANAGE),
+router.post('/consume/:id/fix', need('materials.request', ...MANAGE, 'production.matcheck'),
   wrap(async (req, res) => {
   const qty = Number(req.body?.qty);
   const sabab = String(req.body?.reason || '').trim();
@@ -1341,8 +1355,14 @@ router.post('/consume/:id/fix', need('materials.request', ...MANAGE),
     `SELECT id, to_id, section_id, moved_on FROM material_moves
       WHERE id = $1 AND to_kind = 'unit' AND status = 'ok'`, [req.params.id])).rows[0];
   if (!bor) return res.status(404).json({ error: 'Sarf topilmadi' });
-  eskiSana(req, bor.moved_on, "O'tgan kungi sarfni tuzatishni");
-  await sarfQatorDoira(db, req, bor);
+  const tasdiqda = await tasdiqdaTuzatadi(db, req, bor.to_id);
+  if (!tasdiqda) {
+    //  Tasdiqlovchidan boshqasi — eskicha: materials huquqi va doira
+    if (!req.user.permissions.some((x) => ['materials.request', ...MANAGE].includes(x)))
+      return res.status(403).json({ error: 'Faqat tasdiq kutayotgan konverning sarfi' });
+    eskiSana(req, bor.moved_on, "O'tgan kungi sarfni tuzatishni");
+    await sarfQatorDoira(db, req, bor);
+  }
   const client = await db.connect();
   try {
     await client.query('BEGIN');
