@@ -706,6 +706,14 @@ const App = (() => {
       text: "Hujjat omborni kamaytiradi VA ta'minotchining qarzini kamaytiradi \u00b7 sabab majburiy \u00b7 zavod omboridan yoziladi",
       perm: ['materials.view', 'materials.manage', 'purchasing.view'] },
 
+    //  ★ XOM ASHYO SOTUVI (zavod qarori, 2026-12; izoh: sql/cash.sql,
+    //  `mat_sales`) — ombor mudiri yozadi: ombor kamayadi, xaridorning
+    //  qarzi oshadi, foyda-zararda alohida qator.
+    { href: '/xom-sotuv.html', mod: 'supply', nav: 'Xom ashyo sotuvi',
+      title: 'Xom ashyo sotuvi', lead: 'Ortiqcha xom ashyoni sotish',
+      text: "Ombor kamayadi \u00b7 xaridorning qarziga yoziladi \u00b7 foyda-zararda alohida qator",
+      perm: ['materials.manage', 'production.manage'] },
+
     // Ombor. Zavodda bir nechta ombor bor (tayyor mahsulot, xom ashyo,
     // va zavod aytadigan boshqalari), shuning uchun bo'limga kirilganda
     // avval omborlar ro'yxati chiqadi — shu qator birinchi turgani
