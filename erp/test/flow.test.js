@@ -15612,6 +15612,73 @@ test('material turkumlari: saytdan qo\'shiladi, nomi o\'zgaradi, yashiriladi', a
   assert.equal((await ku('POST', '/api/materials/categories', { name: 'X' })).status, 403);
 });
 
+test('xom ashyo sotuvi: ombor kamayadi, yangi xaridor qarzi, foyda-zarar qatori', async () => {
+  //  ★ XOM ASHYO SOTUVI (zavod qarori, 2026-12): ombor mudiri yozadi
+  const xom = await xodim('Sinov sotuv xodim', 'xom_ombor');
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE code = 'XOM'`)).id;
+  await admin('POST', '/api/purchasing/suppliers', { name: 'Sinov Sotuv Tam', category: 'MDF' });
+  const tam = (await H.id(`SELECT id FROM suppliers WHERE name = 'Sinov Sotuv Tam'`)).id;
+  const m = (await xom('POST', '/api/materials',
+    { name: 'Sinov Sotuv MDF', uom: 'list', category: 'MDF' })).body;
+  assert.equal((await xom('POST', '/api/materials/receipts', {
+    supplier_id: tam, warehouse_id: wh, doc_on: '2026-10-01', ccy: 'USD',
+    items: [{ material_id: m.id, qty: 10, price: 20 }] })).status, 200);
+  const qoldiq = async () => Number((await H.id(
+    `SELECT COALESCE(SUM(qty), 0) AS q FROM v_material_stock
+      WHERE warehouse_id = $1 AND material_id = $2`, [wh, m.id])).q);
+
+  //  Forma va ombordagi tannarx
+  const st = (await xom('GET', '/api/materials/sales/stock?warehouse_id=' + wh)).body.rows
+    .find((x) => x.material_id === m.id);
+  assert.equal(Number(st.cost), 20);
+
+  //  Savdo bo'limi yoza olmaydi — faqat ombor mudiri
+  const savdo = await xodim('Sinov sotuv menejer', 'sotuvchi');
+  assert.equal((await savdo('POST', '/api/materials/sales', {})).status, 403);
+
+  //  Narxsiz qator o'tmaydi
+  assert.equal((await xom('POST', '/api/materials/sales', {
+    warehouse_id: wh, customer_name: 'Sinov Xom Xaridor',
+    items: [{ material_id: m.id, qty: 3 }] })).status, 400);
+
+  //  Yangi xaridor shu hujjatda ochiladi
+  const r = await xom('POST', '/api/materials/sales', {
+    warehouse_id: wh, customer_name: 'Sinov Xom Xaridor', customer_phone: '+998901112233',
+    doc_on: '2026-10-05', items: [{ material_id: m.id, qty: 3, price: 25 }] });
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.body.doc_no, /^XS\d{2}-0001$/);
+  assert.equal(Number(r.body.amount_usd), 75);
+  assert.equal(Number(r.body.cost_usd), 60);
+  assert.equal(await qoldiq(), 7, 'ombor 3 ta kamaydi');
+
+  const cu = r.body.customer_id;
+  const bal = async () => Number((await H.id(
+    `SELECT balance FROM v_customer_sales WHERE id = $1`, [cu])).balance);
+  assert.equal(await bal(), 75, 'qarz 75 $');
+  const led = await admin('GET', `/api/sales/debts/${cu}?from=2026-10-01&to=2026-10-31`);
+  assert.equal(led.status, 200, led.text);
+  assert.ok(led.body.rows.some((x) => x.kind === 'mat_sale' && Number(x.debit) === 75));
+
+  //  Foyda-zarar: savdo va tannarxda alohida qator
+  const pl = async (kind) => Number((await H.id(
+    `SELECT COALESCE(SUM(amount_usd), 0) AS s FROM v_pl_month
+      WHERE pl_month = '2026-10-01' AND kind = $1 AND item_name = 'Xom ashyo sotuvi'`,
+    [kind])).s);
+  assert.equal(await pl('income'), 75);
+  assert.equal(await pl('cogs'), 60);
+
+  //  Ro'yxat va hujjat
+  const l = (await xom('GET', '/api/materials/sales')).body.rows;
+  assert.ok(l.some((x) => x.id === r.body.id && x.customer === 'Sinov Xom Xaridor'));
+
+  //  Bekor qilish: mol qaytadi, qarz va foyda-zarar qatori yo'qoladi
+  assert.equal((await xom('POST', `/api/materials/sales/${r.body.id}/cancel`,
+    { note: 'xato' })).status, 200);
+  assert.equal(await qoldiq(), 10);
+  assert.equal(await bal(), 0);
+  assert.equal(await pl('income'), 0);
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

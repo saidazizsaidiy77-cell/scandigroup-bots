@@ -832,6 +832,47 @@ SELECT date_trunc('month', o.op_date)::date AS mon,
 --  (2-qoida). Mijoz balansi esa shu faylda qolaveradi — u
 --  `cash_ops` dan boshqa hech narsani o'qimaydi.
 
+-- ══════════════════════════════════════════════ XOM ASHYO SOTUVI
+--
+--  ★ ZAVOD QARORI (2026-12). Ortiqcha xom ashyo (MDF, mato, yelim...)
+--  boshqa korxona yoki odamga sotiladi. Hujjatni XOM ASHYO OMBORI
+--  MUDIRI yozadi (`materials.manage`), savdo bo'limi emas: mol uning
+--  javonidan chiqadi. Xaridor — oddiy mijoz (`customers`), kerak
+--  bo'lsa hujjatning o'zida yangisi ochiladi.
+--
+--  Hujjat uch ishni birga qiladi:
+--    1) ombor qoldig'i kamayadi (`material_moves`, `to_kind = 'sale'`,
+--       `doc_kind = 'mat_sale'`) — qatorlari sql/materials.sql da;
+--    2) mijozning qarzi oshadi (`v_customer_ledger`, `kind = 'mat_sale'`);
+--       to'lov odatdagi kassa orqali, mijozga;
+--    3) foyda-zararda «Xom ashyo sotuvi» — savdo ham, tannarx ham
+--       ALOHIDA qator (mebel marjasi aralashmasin).
+--
+--  SARLAVHA SHU FAYLDA, chunki qarz view'lari shu yerda va ular
+--  `material_moves` dan (keyingi fayl) o'qiy olmaydi (1-qoida) —
+--  shuning uchun jami summa va tannarx sarlavhada QOTIB turadi.
+--  Savdo bo'limi KPI siga kirmaydi.
+CREATE TABLE IF NOT EXISTS mat_sales (
+  id           SERIAL PRIMARY KEY,
+  doc_no       TEXT UNIQUE,
+  customer_id  INT  NOT NULL REFERENCES customers(id),
+  warehouse_id INT  NOT NULL REFERENCES warehouses(id),
+  doc_on       DATE NOT NULL DEFAULT CURRENT_DATE,
+  ccy          TEXT NOT NULL DEFAULT 'USD' CHECK (ccy IN ('USD', 'UZS')),
+  rate         NUMERIC(14,4),
+  amount_usd   NUMERIC(16,2) NOT NULL DEFAULT 0,  -- sotuv summasi
+  cost_usd     NUMERIC(16,2),                     -- tannarx (o'rtacha kirim narxida)
+  no_cost      INT NOT NULL DEFAULT 0,            -- narxi topilmagan qator soni
+  note         TEXT,
+  status       TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'cancelled')),
+  created_by   INT REFERENCES workers(id),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  cancelled_by INT REFERENCES workers(id),
+  cancelled_at TIMESTAMPTZ,
+  cancel_note  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mat_sales_customer ON mat_sales(customer_id);
+
 DROP VIEW IF EXISTS v_customer_sales CASCADE;
 CREATE VIEW v_customer_sales AS
 SELECT c.id, c.name, c.country, c.region, c.phone,
@@ -851,11 +892,13 @@ SELECT c.id, c.name, c.country, c.region, c.phone,
        pay.paid AS paid_amount,
        (COALESCE(c.opening_debt, 0)
          + COALESCE(SUM(u.total_amount) FILTER (WHERE u.status = 'shipped'), 0)
-         - pay.paid - qayt.amount)::numeric(16,2) AS balance,
+         - pay.paid - qayt.amount + xs.amount)::numeric(16,2) AS balance,
        --  ★ MIJOZDAN QAYTGANI (qabul qilingani): qarzdan ayiriladi
        qayt.amount AS returned_amount,
        --  Ikkinchi menejer (izoh: sql/units.sql) — oxirida, 2-qoida.
-       c.manager2_id, m2.name AS manager2_name
+       c.manager2_id, m2.name AS manager2_name,
+       --  ★ XOM ASHYO SOTUVI (yuqorida) — qarzga qo'shiladi
+       xs.amount AS mat_amount
 FROM customers c
 LEFT JOIN customer_channels ch ON ch.code = c.channel
 LEFT JOIN workers m            ON m.id = c.manager_id
@@ -873,10 +916,13 @@ LEFT JOIN LATERAL (
     FROM cust_return_items i
     JOIN cust_returns r ON r.id = i.return_id
    WHERE r.status = 'accepted' AND r.customer_id = c.id) qayt ON true
+LEFT JOIN LATERAL (
+  SELECT COALESCE(SUM(x.amount_usd), 0)::numeric(16,2) AS amount
+    FROM mat_sales x WHERE x.status = 'ok' AND x.customer_id = c.id) xs ON true
 WHERE c.active
 GROUP BY c.id, c.name, c.country, c.region, c.phone, ch.name, c.channel,
          c.manager_id, m.name, c.opening_debt, c.opening_debt_on, pay.paid,
-         qayt.amount, c.manager2_id, m2.name;
+         qayt.amount, c.manager2_id, m2.name, xs.amount;
 
 -- ═══════════════════════════════════════════════════ QARZDORLIK LENTASI
 --
@@ -987,7 +1033,17 @@ SELECT r.customer_id,
   JOIN cust_returns r        ON r.id = i.return_id AND r.status = 'accepted'
   JOIN production_units u    ON u.id = i.unit_id
   LEFT JOIN products p       ON p.id = u.product_id
-  LEFT JOIN product_groups g ON g.id = p.group_id;
+  LEFT JOIN product_groups g ON g.id = p.group_id
+UNION ALL
+--  ★ XOM ASHYO SOTUVI — QARZDOR (izoh: yuqorida, `mat_sales`)
+SELECT x.customer_id, x.doc_on, 'mat_sale'::text,
+       ('Xom ashyo sotuvi — ' || x.doc_no)::text,
+       NULL::text, NULL::text,
+       GREATEST(x.amount_usd, 0)::numeric(16,2),
+       GREATEST(-x.amount_usd, 0)::numeric(16,2),
+       NULL::int, x.doc_no, NULL::int
+  FROM mat_sales x
+ WHERE x.status = 'ok';
 
 -- ════════════════════════════════════════════ KPI — OYLIK REJA
 --

@@ -236,7 +236,7 @@ CREATE INDEX IF NOT EXISTS material_moves_to_idx
 ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_to_kind_check;
 ALTER TABLE material_moves ADD CONSTRAINT material_moves_to_kind_check
   CHECK (to_kind IN ('warehouse', 'supplier', 'order', 'unit', 'writeoff',
-                     'opening', 'cogs', 'toll'));
+                     'opening', 'cogs', 'toll', 'sale'));
 --  ★ DAVALCHA (zavod qarori, 2026-11; pastda, «DAVALCHA»): ishlab
 --  chiqaruvchida xom ashyo `toll` ga ketadi (sarflandi), kazirok esa
 --  `toll` dan omborga keladi (yasaldi). Ikkalasi ham hujjatniki.
@@ -255,7 +255,8 @@ ALTER TABLE material_moves ADD CONSTRAINT material_moves_from_kind_check
 ALTER TABLE material_moves ADD COLUMN IF NOT EXISTS doc_kind TEXT;
 ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_doc_check;
 ALTER TABLE material_moves ADD CONSTRAINT material_moves_doc_check
-  CHECK (doc_kind IS NULL OR doc_kind IN ('receipt', 'request', 'return', 'toll'));
+  CHECK (doc_kind IS NULL OR doc_kind IN ('receipt', 'request', 'return', 'toll',
+                                          'mat_sale'));
 CREATE INDEX IF NOT EXISTS material_moves_doc_idx
   ON material_moves (doc_kind, doc_id) WHERE doc_id IS NOT NULL;
 
@@ -653,6 +654,11 @@ ALTER TABLE material_moves ADD COLUMN IF NOT EXISTS price_usd NUMERIC(16,4)
     CASE WHEN price IS NULL THEN NULL
          WHEN ccy = 'UZS'   THEN ROUND(price / NULLIF(rate, 0), 4)
          ELSE price END) STORED;
+
+--  ★ XOM ASHYO SOTUVI (izoh: sql/cash.sql, `mat_sales`): sotilgan
+--  qatorning TANNARXI — sotuv paytidagi manba omborning o'rtacha kirim
+--  narxi, dollarda. Sotuv narxi esa `price` / `price_usd` da.
+ALTER TABLE material_moves ADD COLUMN IF NOT EXISTS cost_usd NUMERIC(16,4);
 
 ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_ccy_check;
 ALTER TABLE material_moves ADD CONSTRAINT material_moves_ccy_check
@@ -1838,6 +1844,20 @@ SELECT date_trunc('month', x.on_date)::date AS pl_month,
   JOIN product_groups g      ON g.id = p.group_id
   LEFT JOIN sales_categories sc ON sc.code = g.sales_category
  GROUP BY 1, COALESCE(sc.name, 'Turkumsiz'), COALESCE(sc.sort, 99)
+UNION ALL
+--  ★ XOM ASHYO SOTUVI (izoh: sql/cash.sql, `mat_sales`) — savdoda ham,
+--  tannarxda ham ALOHIDA qator: mebel turkumlarining marjasi aralashmaydi.
+SELECT date_trunc('month', x.doc_on)::date, 'income', 'SOTUV', 'Mahsulot sotuvi', 0,
+       NULL::int, 'Xom ashyo sotuvi', SUM(x.amount_usd)::numeric(16,2),
+       COUNT(*)::int, 95
+  FROM mat_sales x WHERE x.status = 'ok'
+ GROUP BY 1
+UNION ALL
+SELECT date_trunc('month', x.doc_on)::date, 'cogs', 'TANNARX', 'Tannarx', -1,
+       NULL::int, 'Xom ashyo sotuvi', SUM(COALESCE(x.cost_usd, 0))::numeric(16,2),
+       COUNT(*)::int, 95
+  FROM mat_sales x WHERE x.status = 'ok'
+ GROUP BY 1
 UNION ALL
 --  Divident `kind = 'dividend'`: harajatga QO'SHILMAYDI, foydadan
 --  keyin ayiriladi (izoh: yuqorida, `is_dividend`). Harajatni o'qiydigan

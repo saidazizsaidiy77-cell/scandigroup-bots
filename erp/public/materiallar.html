@@ -507,7 +507,8 @@ const son = (v) => Number(v).toLocaleString('ru-RU',
 //  anglatmasdi.
 const TOMON = { supplier: "ta'minotchi", order: 'buyurtma', unit: 'konver',
                 writeoff: 'hisobdan chiqarildi', opening: "boshlang'ich qoldiq",
-                cogs: 'tannarxga (eski chiqim)', toll: 'davalcha' };
+                cogs: 'tannarxga (eski chiqim)', toll: 'davalcha',
+                sale: 'sotildi (xom ashyo sotuvi)' };
 const tomon = (kind, nom) => nom ? esc(nom)
   : (TOMON[kind] || kind);
 //  «Qayerdan» ustunida turgan writeoff — sanoqda topilgani.

@@ -3442,6 +3442,220 @@ router.post('/supply-report', need('purchasing.view', 'purchasing.manage'),
     res.json({ ok: true, workers: n });
   }));
 
+
+// ══════════════════════════════════════════════ XOM ASHYO SOTUVI
+//
+//  ★ ZAVOD QARORI (2026-12; izoh: sql/cash.sql, `mat_sales`). Hujjatni
+//  xom ashyo ombori MUDIRI yozadi: mol javondan chiqadi, xaridorning
+//  qarzi oshadi, foyda-zararda «Xom ashyo sotuvi» qatori. Xaridor —
+//  mijozlar ro'yxatidan yoki shu yerning o'zida YANGI mijoz.
+//
+//  Tannarx — sotuv paytidagi manba omborning o'rtacha kirim narxi
+//  (`v_material_flow`, ombor qiymati bilan AYNAN bir xil formula).
+const ORTACHA_NARX = `
+  SELECT SUM(f.qty * f.price_usd) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL)
+         / NULLIF(SUM(f.qty) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL), 0) AS narx
+    FROM v_material_flow f
+   WHERE f.kind = 'warehouse' AND f.place_id = $1 AND f.material_id = $2`;
+
+async function nextSaleNo(client) {
+  //  `XS` — «Xom ashyo Sotuvi»: konver (`Q26-`), qaytarish (`QT`)
+  //  raqamlaridan ajralib tursin.
+  const prefix = `XS${String(new Date().getFullYear()).slice(-2)}-`;
+  const { rows } = await client.query(
+    `SELECT COALESCE(MAX(SUBSTRING(doc_no FROM '\\d+$')::int), 0) + 1 AS n
+       FROM mat_sales WHERE doc_no LIKE $1`, [`${prefix}%`]);
+  return prefix + String(rows[0].n).padStart(4, '0');
+}
+
+const SOTUV_SQL = `
+  SELECT x.id, x.doc_no, x.doc_on, x.ccy, x.rate, x.amount_usd, x.cost_usd,
+         x.no_cost, x.note, x.status, x.created_at, x.cancel_note,
+         x.customer_id, c.name AS customer, c.phone AS customer_phone,
+         x.warehouse_id, w.name AS warehouse,
+         cw.name AS created_by_name, xw.name AS cancelled_by_name,
+         COALESCE(i.items, '[]'::json) AS items
+    FROM mat_sales x
+    JOIN customers  c ON c.id = x.customer_id
+    JOIN warehouses w ON w.id = x.warehouse_id
+    LEFT JOIN workers cw ON cw.id = x.created_by
+    LEFT JOIN workers xw ON xw.id = x.cancelled_by
+    LEFT JOIN LATERAL (
+      SELECT JSON_AGG(JSON_BUILD_OBJECT(
+               'material_id', mm.material_id, 'material', mt.name, 'uom', mt.uom,
+               'qty', mm.qty, 'price', mm.price, 'price_usd', mm.price_usd,
+               'cost_usd', mm.cost_usd,
+               'amount', ROUND(mm.qty * mm.price_usd, 2)) ORDER BY mt.name) AS items
+        FROM material_moves mm
+        JOIN materials mt ON mt.id = mm.material_id
+       WHERE mm.doc_kind = 'mat_sale' AND mm.doc_id = x.id) i ON true`;
+
+//  Forma uchun: omborlar (zavod xom ashyo omborlari, doirada) va mijozlar
+router.get('/sales/form', need(...MANAGE), wrap(async (req, res) => {
+  const [wh, cu] = await Promise.all([
+    db.query(`SELECT w.id, w.name FROM warehouses w
+               WHERE w.kind = 'material' AND w.is_active AND NOT w.is_toll
+                 AND ($1::int[] IS NULL
+                      OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($1))
+               ORDER BY w.shop_id NULLS FIRST, w.name`, [whDoira(req)]),
+    db.query(`SELECT id, name, phone FROM customers WHERE active ORDER BY name`),
+  ]);
+  res.json({ warehouses: wh.rows, customers: cu.rows });
+}));
+
+//  Tanlangan ombordagi qoldiq va o'rtacha narx (tannarx)
+router.get('/sales/stock', need(...MANAGE), wrap(async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT s.material_id, s.material, s.uom, s.qty,
+            (SELECT (${ORTACHA_NARX.replace('$1', 's.warehouse_id').replace('$2', 's.material_id')}))::numeric(16,4) AS cost
+       FROM v_material_stock s
+       JOIN warehouses w ON w.id = s.warehouse_id
+      WHERE s.warehouse_id = $1 AND s.qty > 0
+        AND ($2::int[] IS NULL OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))
+      ORDER BY s.material`, [Number(req.query.warehouse_id) || 0, whDoira(req)]);
+  res.json({ rows });
+}));
+
+router.get('/sales', need(...MANAGE), wrap(async (req, res) => {
+  const { rows } = await db.query(
+    `${SOTUV_SQL}
+      WHERE ($1::date IS NULL OR x.doc_on >= $1)
+        AND ($2::date IS NULL OR x.doc_on <= $2)
+        AND ($3::int[] IS NULL OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($3))
+      ORDER BY x.doc_on DESC, x.id DESC LIMIT 500`,
+    [SANA(req.query.from), SANA(req.query.to), whDoira(req)]);
+  res.json({ rows });
+}));
+
+router.get('/sales/:id', need(...MANAGE), wrap(async (req, res) => {
+  const r = (await db.query(`${SOTUV_SQL} WHERE x.id = $1`, [req.params.id])).rows[0];
+  if (!r) return res.status(404).json({ error: 'Sotuv hujjati topilmadi' });
+  res.json(r);
+}));
+
+router.post('/sales', need(...MANAGE), wrap(async (req, res) => {
+  const items = Array.isArray(req.body.items) ? req.body.items : [];
+  if (!items.length) return res.status(400).json({ error: "Qator yo'q" });
+  const ccy  = req.body.ccy === 'UZS' ? 'UZS' : 'USD';
+  const rate = Number(req.body.rate) || null;
+  if (ccy === 'UZS' && !rate)
+    return res.status(400).json({ error: "So'mdagi hujjat uchun kurs kerak" });
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    //  Xaridor: tanlangan mijoz yoki YANGI (nomi bilan). Nomi bor
+    //  mijoz qayta ochilmaydi — o'sha mijozga yoziladi.
+    let cu;
+    if (req.body.customer_id) {
+      cu = (await client.query(`SELECT id, name FROM customers WHERE id = $1`,
+        [req.body.customer_id])).rows[0];
+    } else {
+      const nomi = trim(req.body.customer_name);
+      if (!nomi) throw new Error('Xaridor tanlanmagan');
+      cu = (await client.query(
+        `INSERT INTO customers (name, phone, note)
+         VALUES ($1, $2, 'Xom ashyo xaridori')
+         ON CONFLICT (lower(name)) DO UPDATE
+           SET phone = COALESCE(customers.phone, EXCLUDED.phone), active = true
+         RETURNING id, name`, [nomi, trim(req.body.customer_phone)])).rows[0];
+    }
+    if (!cu) throw new Error('Xaridor topilmadi');
+
+    const wh = (await client.query(
+      `SELECT w.id, w.name FROM warehouses w
+        WHERE w.id = $1 AND w.kind = 'material' AND w.is_active AND NOT w.is_toll
+          AND ($2::int[] IS NULL
+               OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))`,
+      [req.body.warehouse_id, whDoira(req)])).rows[0];
+    if (!wh) throw new Error('Ombor tanlanmagan');
+
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('mat_sale_no'))`);
+    const doc_no = await nextSaleNo(client);
+    const x = (await client.query(
+      `INSERT INTO mat_sales (doc_no, customer_id, warehouse_id, doc_on, ccy, rate,
+                              note, created_by)
+       VALUES ($1,$2,$3,COALESCE($4::date, CURRENT_DATE),$5,$6,$7,$8)
+       RETURNING id, doc_on`,
+      [doc_no, cu.id, wh.id, SANA(req.body.doc_on), ccy,
+       ccy === 'UZS' ? rate : null, trim(req.body.note), req.user.id])).rows[0];
+
+    let n = 0;
+    for (const it of items) {
+      const qty = Number(it.qty), price = Number(it.price);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      const mt = (await client.query(`SELECT id, name FROM materials WHERE id = $1`,
+        [it.material_id])).rows[0];
+      if (!mt) throw new Error('Material topilmadi');
+      if (!Number.isFinite(price) || price <= 0)
+        throw new Error(`«${mt.name}» — sotuv narxi yozilmagan`);
+      await yetarlimi(client, wh.id, mt.id, qty, mt.name);
+      const narx = (await client.query(ORTACHA_NARX, [wh.id, mt.id])).rows[0].narx;
+      await client.query(
+        `INSERT INTO material_moves (material_id, qty, from_kind, from_id,
+                                     to_kind, to_id, moved_on, note,
+                                     doc_kind, doc_id, worker_id,
+                                     price, ccy, rate, cost_usd)
+         VALUES ($1,$2,'warehouse',$3,'sale',$4,$5,$6,'mat_sale',$7,$8,$9,$10,$11,$12)`,
+        [mt.id, qty, wh.id, cu.id, x.doc_on, trim(it.note), x.id, req.user.id,
+         price, ccy, ccy === 'UZS' ? rate : null, narx]);
+      n++;
+    }
+    if (!n) throw new Error('Birorta ham qator kiritilmadi');
+
+    //  Jami va tannarx sarlavhada QOTADI (qarz view'lari shundan o'qiydi)
+    const j = (await client.query(
+      `UPDATE mat_sales x SET
+          amount_usd = t.summa, cost_usd = t.tannarx, no_cost = t.narxsiz
+         FROM (SELECT COALESCE(SUM(ROUND(qty * price_usd, 2)), 0) AS summa,
+                      COALESCE(SUM(ROUND(qty * cost_usd, 2)), 0) AS tannarx,
+                      COUNT(*) FILTER (WHERE cost_usd IS NULL)::int AS narxsiz
+                 FROM material_moves
+                WHERE doc_kind = 'mat_sale' AND doc_id = $1) t
+        WHERE x.id = $1
+       RETURNING x.amount_usd, x.cost_usd, x.no_cost`, [x.id])).rows[0];
+
+    await audit(req, { module: 'materials', action: 'sale', entity: 'mat_sales',
+                       entity_id: x.id,
+                       payload: { doc_no, customer: cu.name, warehouse: wh.name,
+                                  lines: n, amount_usd: j.amount_usd } }, client);
+    await client.query('COMMIT');
+    res.json({ id: x.id, doc_no, customer_id: cu.id, lines: n, ...j });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
+
+//  Adashib yozilgani bekor qilinadi: mol omborga qaytadi, qarz kamayadi
+router.post('/sales/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const x = (await client.query(
+      `SELECT x.id, x.doc_no FROM mat_sales x
+         JOIN warehouses w ON w.id = x.warehouse_id
+        WHERE x.id = $1 AND x.status = 'ok'
+          AND ($2::int[] IS NULL
+               OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))
+        FOR UPDATE OF x`, [req.params.id, whDoira(req)])).rows[0];
+    if (!x) throw new Error('Sotuv hujjati topilmadi');
+    await client.query(`UPDATE material_moves SET status = 'cancelled'
+                         WHERE doc_kind = 'mat_sale' AND doc_id = $1`, [x.id]);
+    await client.query(
+      `UPDATE mat_sales SET status = 'cancelled', cancelled_by = $2,
+              cancelled_at = NOW(), cancel_note = $3 WHERE id = $1`,
+      [x.id, req.user.id, trim(req.body.note)]);
+    await audit(req, { module: 'materials', action: 'sale-cancel', entity: 'mat_sales',
+                       entity_id: x.id, payload: { doc_no: x.doc_no } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
+
 module.exports = router;
 module.exports.saldoXabari = saldoXabari;
 module.exports.FURN_KERAK = FURN_KERAK;
