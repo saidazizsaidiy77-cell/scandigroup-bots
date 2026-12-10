@@ -25,7 +25,18 @@
   }
 
   function chiz(el, { oylar, seriyalar }) {
-    const W = 1000, H = 440, L = 80, R = 24, T = 56, B = 44;
+    const W = 1000, L = 80, R = 24, B = 44;
+    //  Afsona (legend) qatorlarga bo'linadi: nomlar ko'p bo'lsa o'ng chetda
+    //  kesilib qolmasin (mijozlar grafigida 9 ta nom bir qatorga sig'mas edi).
+    const afsona = [];
+    let ax = L, ay = 22;
+    seriyalar.forEach((sr) => {
+      const en = 50 + String(sr.nom).length * 8;
+      if (ax > L && ax + en > W - R) { ax = L; ay += 26; }
+      afsona.push({ sr, x: ax, y: ay });
+      ax += en;
+    });
+    const T = ay + 34, H = 440 + (ay - 22);
     const n = oylar.length;
     const hamma = seriyalar.flatMap((s) => s.q.map(Number));
     const max = Math.max(0, ...hamma), min = Math.min(0, ...hamma);
@@ -44,13 +55,10 @@
       s += `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="2 4"/>
         <text x="${x(i)}" y="${H - B + 22}" text-anchor="middle" font-size="13" fill="var(--muted)">${oyNom(m, n > 12)}</text>`;
     });
-    //  Afsona (legend)
-    let lx = L;
-    seriyalar.forEach((sr) => {
-      s += `<line x1="${lx}" x2="${lx + 28}" y1="22" y2="22" stroke="${sr.rang}" stroke-width="3" stroke-dasharray="${sr.chiziq || ''}"/>
-        <circle cx="${lx + 14}" cy="22" r="4" fill="${sr.rang}"/>
-        <text x="${lx + 36}" y="27" font-size="14" fill="var(--text)">${esc(sr.nom)}</text>`;
-      lx += 50 + sr.nom.length * 8;
+    afsona.forEach(({ sr, x: lx, y: ly }) => {
+      s += `<line x1="${lx}" x2="${lx + 28}" y1="${ly}" y2="${ly}" stroke="${sr.rang}" stroke-width="3" stroke-dasharray="${sr.chiziq || ''}"/>
+        <circle cx="${lx + 14}" cy="${ly}" r="4" fill="${sr.rang}"/>
+        <text x="${lx + 36}" y="${ly + 5}" font-size="14" fill="var(--text)">${esc(sr.nom)}</text>`;
     });
     seriyalar.forEach((sr) => {
       const pts = sr.q.map((v, i) => `${x(i)},${y(Number(v))}`).join(' ');
@@ -73,7 +81,7 @@
         for (let k = 1; k < yz.length; k++)
           if (yz[k - 1].yy - yz[k].yy < 16) yz[k].yy = yz[k - 1].yy - 16;
         yz.forEach((z) => {
-          s += `<text x="${x(i)}" y="${Math.max(z.yy, 14)}" text-anchor="middle" font-size="12" font-weight="600"
+          s += `<text x="${x(i)}" y="${Math.max(z.yy, T - 22)}" text-anchor="middle" font-size="12" font-weight="600"
             fill="${z.sr.rang}" stroke="var(--surface)" stroke-width="3" paint-order="stroke">${son(z.v)}</text>`;
         });
       });
