@@ -4261,6 +4261,59 @@ router.get('/grafik', need(...READ), wrap(async (req, res) => {
        LEFT JOIN tushum ON tushum.m = oy.m
        LEFT JOIN qarz   ON qarz.m   = oy.m
       ORDER BY oy.m`, p);
+  //  ★ KESIM (zavod qarori, 2026-12): bitta chiziq o'rniga savdo bo'lib
+  //  ko'rsatiladi — `tur` (savdo turkumi; stol va stul BITTA),
+  //  `showroom` (nomi «Zelta …» bo'lgan mijozlar — Arca, Palma, Abu Saxiy),
+  //  `mijoz` (har mijoz). Savdo qoidasi yuqoridagi bilan bir xil.
+  const kesim = ['tur', 'showroom', 'mijoz'].includes(req.query.kesim) ? req.query.kesim : null;
+  let qatorlar = null;
+  if (kesim) {
+    const KALIT = kesim === 'tur'
+      ? `CASE WHEN g.sales_category IN ('STOL', 'STUL') THEN 'Stol va stul'
+              ELSE COALESCE(sc.name, 'Turkumsiz') END`
+      : `COALESCE(c.name, 'Mijozsiz')`;
+    const TARTIB = kesim === 'tur'
+      ? `MIN(CASE WHEN g.sales_category IN ('STOL', 'STUL') THEN 3 ELSE COALESCE(sc.sort, 99) END)`
+      : `0`;
+    const { rows: k } = await db.query(
+      `SELECT ${KALIT} AS nom, ${TARTIB} AS tartib,
+              to_char(date_trunc('month', x.on_date), 'YYYY-MM') AS oy,
+              SUM(x.amount)::numeric(16,2) AS s
+         FROM (
+           SELECT u.ship_on AS on_date, u.product_id, u.customer_id, u.total_amount AS amount
+             FROM production_units u
+            WHERE u.status = 'shipped' AND u.ship_on IS NOT NULL
+              AND u.total_amount IS NOT NULL
+           UNION ALL
+           SELECT r.ret_on, u.product_id, u.customer_id, -(i.qty * COALESCE(i.price, 0))
+             FROM cust_return_items i
+             JOIN cust_returns r     ON r.id = i.return_id AND r.status = 'accepted'
+             JOIN production_units u ON u.id = i.unit_id) x
+         JOIN products p ON p.id = x.product_id
+         JOIN product_groups g ON g.id = p.group_id
+         LEFT JOIN sales_categories sc ON sc.code = g.sales_category
+         LEFT JOIN customers c ON c.id = x.customer_id
+        WHERE x.on_date >= $1::date AND x.on_date < $2::date + interval '1 month'
+          AND ($3::int[] IS NULL OR p.group_id = ANY($3))
+          AND (($4::int IS NULL AND $5::text[] IS NULL AND $6::int IS NULL)
+               OR (c.id IS NOT NULL AND ${MIJOZ}))
+          ${kesim === 'showroom' ? `AND c.name ILIKE 'zelta %'` : ''}
+        GROUP BY ${KALIT}, 3`, p);
+    const oylar = rows.map((r) => r.oy);
+    const m = new Map();
+    for (const r of k) {
+      const q = m.get(r.nom) || { nom: r.nom, tartib: Number(r.tartib), q: oylar.map(() => 0) };
+      q.tartib = Math.min(q.tartib, Number(r.tartib));
+      const i = oylar.indexOf(r.oy);
+      if (i >= 0) q.q[i] += Number(r.s);
+      m.set(r.nom, q);
+    }
+    const jami = (q) => q.q.reduce((a, v) => a + v, 0);
+    qatorlar = [...m.values()].sort((a, b) => kesim === 'tur'
+      ? a.tartib - b.tartib || a.nom.localeCompare(b.nom)
+      : jami(b) - jami(a) || a.nom.localeCompare(b.nom))
+      .map(({ nom, q }) => ({ nom, q: q.map((v) => Math.round(v * 100) / 100) }));
+  }
   const { rows: turlar } = await db.query(
     `SELECT g.id, g.name FROM product_groups g
       WHERE EXISTS (SELECT 1 FROM products p WHERE p.group_id = g.id)
@@ -4270,7 +4323,7 @@ router.get('/grafik', need(...READ), wrap(async (req, res) => {
       WHERE c.active AND ($1::text[] IS NULL OR c.channel = ANY($1))
         AND ($2::int IS NULL OR $2 IN (c.manager_id, c.manager2_id))
       ORDER BY c.name`, [chans, own]);
-  res.json({ from, to, rows, turlar, mijozlar });
+  res.json({ from, to, rows, turlar, mijozlar, kesim, qatorlar });
 }));
 
 module.exports = router;
