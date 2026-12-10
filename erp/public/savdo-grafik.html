@@ -21,17 +21,21 @@
       `GET /api/sales/grafik`). Mahsulot turi faqat SAVDO chizig'ini
       o'zgartiradi: mijozning to'lovi va qarzi mahsulotga bo'linmaydi. -->
 <div class="card">
+  <!--  ★ KO'RINISH (zavod qarori, 2026-12): bitta grafik — to'rt kesim.
+        `GET /api/sales/grafik?kesim=` (modules/sales.js). -->
+  <label>Ko'rinish</label>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0 14px" id="kesimlar"></div>
   <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
     <div><label>Oydan</label><input id="fFrom" type="month" onchange="load()"></div>
     <div><label>Oygacha</label><input id="fTo" type="month" onchange="load()"></div>
     <button onclick="davr(0)">Shu yil</button>
     <button onclick="davr(-1)">O'tgan yil</button>
-    <div style="min-width:260px;flex:1"><label>Mijoz</label>
+    <div style="min-width:260px;flex:1" id="mijozBox"><label>Mijoz</label>
       <input id="fMijoz" list="mijozList" placeholder="Hammasi — yoki mijoz nomini yozing"
         onchange="mijozTanla()"><datalist id="mijozList"></datalist></div>
   </div>
-  <label style="margin-top:14px">Mahsulot turi <span class="muted" style="text-transform:none;letter-spacing:0">— faqat savdoga ta'sir qiladi</span></label>
-  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px" id="turlar"></div>
+  <div id="turBox"><label style="margin-top:14px">Mahsulot turi <span class="muted" style="text-transform:none;letter-spacing:0">— faqat savdoga ta'sir qiladi</span></label>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px" id="turlar"></div></div>
 </div>
 
 <div class="grid g3" style="margin-top:16px" id="jami"></div>
@@ -62,6 +66,69 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
 let d = { rows: [], turlar: [], mijozlar: [] };
 let tur = new Set();   // group_id; bo'sh — hammasi
 let mijoz = null;
+//  Ko'rinish: null — umumiy (savdo · tushum · qarz); 'tur' — mahsulot
+//  turlari (stol va stul bitta); 'showroom'; 'mijoz' — har mijoz.
+const KESIM = [[null, 'Umumiy'], ['tur', 'Mahsulot turlari'],
+               ['showroom', 'Showroomlar'], ['mijoz', 'Barcha mijozlar']];
+let kesim = null;
+try { kesim = KESIM.some(k => k[0] === localStorage.getItem('sg.kesim'))
+  ? localStorage.getItem('sg.kesim') : null; } catch (e) {}
+const RANG = ['#2b6fd6', '#e8692a', '#8a4fbf', '#1f9d6b', '#d23c5a', '#c9a227',
+              '#2aa7c9', '#7a5c3e', '#5b6b7f', '#9bbf2a'];
+const TOP = 8;   // «Barcha mijozlar» grafigida — eng kattalari, qolgani «Boshqalar»
+function kesimChips() {
+  $('kesimlar').innerHTML = KESIM.map(([k, n]) =>
+    `<button class="chip${k === kesim ? ' on' : ''}" data-k="${k || ''}">${n}</button>`).join('');
+  $('kesimlar').querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    kesim = b.dataset.k || null;
+    try { localStorage.setItem('sg.kesim', kesim || ''); } catch (e) {}
+    load();
+  });
+  //  Turlar kesimida tur tanlovi, showroom/mijoz kesimida mijoz tanlovi ma'nosiz
+  $('turBox').hidden = kesim === 'tur';
+  $('mijozBox').hidden = kesim === 'showroom' || kesim === 'mijoz';
+}
+
+function drawKesim() {
+  const oylar = d.rows.map(r => r.oy);
+  const Q = d.qatorlar || [];
+  const sum = (a) => a.reduce((x, y) => x + Number(y || 0), 0);
+  const nomlar = tur.size && kesim !== 'tur'
+    ? d.turlar.filter(t => tur.has(t.id)).map(t => t.name).join(', ') : '';
+  const m = d.mijozlar.find(x => x.id === mijoz);
+  const NOM = { tur: 'Mahsulot turlari', showroom: 'Showroomlar', mijoz: 'Mijozlar' }[kesim];
+  $('sarlavha').textContent = 'Savdo — ' + NOM.toLowerCase() + ': '
+    + Grafik.oyNom(d.from).toLowerCase() + (d.from.slice(0, 4) !== d.to.slice(0, 4) ? ' ' + d.from.slice(0, 4) : '')
+    + ' – ' + Grafik.oyNom(d.to).toLowerCase() + ' ' + d.to.slice(0, 4)
+    + (m && kesim === 'tur' ? ' · ' + m.name : '') + (nomlar ? ' · ' + nomlar : '');
+  const hamma = Q.map((r, i) => ({ nom: r.nom, rang: RANG[i % RANG.length], chiziq: '', q: r.q }));
+  //  Grafikda ko'p chiziq o'qilmaydi: mijozlarda eng kattalari + «Boshqalar»
+  let chiz = hamma;
+  if (kesim === 'mijoz' && hamma.length > TOP + 1) {
+    const qol = hamma.slice(TOP);
+    chiz = [...hamma.slice(0, TOP), { nom: `Boshqalar (${qol.length})`, rang: '#9a9a9a', chiziq: '6 5',
+      q: oylar.map((_, i) => qol.reduce((a, r) => a + Number(r.q[i] || 0), 0)) }];
+  }
+  const J = sum(hamma.map(r => sum(r.q)));
+  const eng = hamma[0];
+  $('jami').innerHTML = `
+    <div class="card"><h2>Jami savdo</h2><div class="kpi">${Grafik.son(J)}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${esc(NOM)} · ${hamma.length} ta</p></div>
+    <div class="card"><h2>Eng katta</h2><div class="kpi" style="font-size:22px">${eng ? esc(eng.nom) : '—'}</div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${eng ? Grafik.son(sum(eng.q)) + ' $ · '
+        + (J ? (sum(eng.q) / J * 100).toFixed(1).replace('.', ',') + '%' : '—') : ''}</p></div>
+    <div class="card"><h2>Oylik o'rtacha</h2><div class="kpi">${Grafik.son(oylar.length ? J / oylar.length : 0)}<small> $</small></div>
+      <p class="muted" style="margin-top:6px;font-size:12px">${oylar.length} oy</p></div>`;
+  if (!hamma.length) {
+    $('chart').innerHTML = '<p class="muted">Bu oraliqda savdo yo\'q</p>';
+    $('kartalar').innerHTML = ''; $('jadval').innerHTML = ''; return;
+  }
+  Grafik.chiz($('chart'), { oylar, seriyalar: chiz });
+  //  Eng yuqori / eng past oy kartalari — chiziq kam bo'lganda
+  if (chiz.length <= 6) Grafik.kartalar($('kartalar'), oylar, chiz);
+  else $('kartalar').innerHTML = '';
+  Grafik.jadval($('jadval'), oylar, hamma);
+}
 
 function davr(n) {
   const y = new Date().getFullYear() + n;
@@ -94,6 +161,7 @@ function chips() {
 }
 
 function draw() {
+  if (kesim) return drawKesim();
   const oylar = d.rows.map(r => r.oy);
   const S = [
     { nom: 'Savdo',          rang: '#2b6fd6', chiziq: '',      q: d.rows.map(r => Number(r.savdo)) },
@@ -130,7 +198,10 @@ async function load() {
   if ($('fFrom').value) q.set('from', $('fFrom').value);
   if ($('fTo').value)   q.set('to', $('fTo').value);
   if (tur.size) q.set('group_id', [...tur].join(','));
-  if (mijoz) q.set('customer_id', mijoz);
+  if (mijoz && kesim !== 'showroom' && kesim !== 'mijoz') q.set('customer_id', mijoz);
+  if (kesim) q.set('kesim', kesim);
+  if (kesim === 'tur') q.delete('group_id');
+  kesimChips();
   d = await App.api('/api/sales/grafik?' + q);
   $('fFrom').value = d.from; $('fTo').value = d.to;
   $('mijozList').innerHTML = d.mijozlar.map(c => `<option value="${esc(mijozNom(c))}">`).join('');

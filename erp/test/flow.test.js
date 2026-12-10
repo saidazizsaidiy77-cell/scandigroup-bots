@@ -15100,6 +15100,20 @@ test('grafik: savdo/tushum/qarz va kirim/to\'lov/qarz boshqa hisobotlar bilan bi
     assert.ok(yig(t.rows, 'savdo') <= yig(g.rows, 'savdo') + 0.01);
     yaqin(yig(t.rows, 'tushum'), yig(g.rows, 'tushum'), 'tur tushumga tegmaydi');
   }
+  //  ★ Kesimlar: turlar va mijozlar bo'yicha bo'lingan savdo jami — umumiy savdo
+  for (const k of ['tur', 'mijoz']) {
+    const x = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=' + k)).body;
+    assert.equal(x.kesim, k);
+    assert.ok(x.qatorlar.length > 0, k + ': qator bor');
+    assert.ok(x.qatorlar.every(r => r.q.length === 36), k + ': har qatorda 36 oy');
+    yaqin(x.qatorlar.reduce((a, r) => a + r.q.reduce((s, v) => s + v, 0), 0),
+      yig(g.rows, 'savdo'), k + ' jami = savdo');
+  }
+  const tq = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=tur')).body.qatorlar;
+  assert.ok(!tq.some(r => r.nom === 'Stol' || r.nom === 'Stul'), 'stol va stul bitta');
+  const sh = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=showroom')).body;
+  assert.ok(sh.qatorlar.every(r => /^zelta /i.test(r.nom)), 'showroom — faqat Zelta …');
+  assert.equal((await admin('GET', '/api/sales/grafik?kesim=yoq')).body.qatorlar, null);
   //  Oraliq teskari yozilsa ham ochiladi; 36 oydan oshmaydi
   assert.equal((await admin('GET', '/api/sales/grafik?from=2026-05&to=2026-03')).body.rows.length, 1);
   assert.equal((await admin('GET', '/api/sales/grafik?from=2020-01&to=2026-12')).body.rows.length, 36);
