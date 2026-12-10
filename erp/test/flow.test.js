@@ -15117,7 +15117,12 @@ test('grafik: savdo/tushum/qarz va kirim/to\'lov/qarz boshqa hisobotlar bilan bi
   const mj = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=mijoz')).body.qatorlar;
   assert.ok(!mj.some(r => /^zelta /i.test(r.nom)), 'mijozlarda showroom yo\'q');
   const qyig = (q) => q.reduce((a, r) => a + r.q.reduce((s, v) => s + v, 0), 0);
-  yaqin(qyig(mj) + qyig(sh.qatorlar), yig(g.rows, 'savdo'), 'mijozlar + showroomlar = savdo');
+  const ek = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=eksport')).body.qatorlar;
+  const ekNom = new Set((await admin('GET', '/api/units/customers')).body.customers
+    .filter(c => c.channel === 'EXPORT').map(c => c.name));
+  assert.ok(ek.every(r => ekNom.has(r.nom)), 'eksportda faqat eksport mijozlari');
+  assert.ok(!mj.some(r => ekNom.has(r.nom)), 'mijozlarda eksport yo\'q');
+  yaqin(qyig(mj) + qyig(sh.qatorlar) + qyig(ek), yig(g.rows, 'savdo'), 'mijozlar + showroomlar + eksport = savdo');
   assert.equal((await admin('GET', '/api/sales/grafik?kesim=yoq')).body.qatorlar, null);
   //  Oraliq teskari yozilsa ham ochiladi; 36 oydan oshmaydi
   assert.equal((await admin('GET', '/api/sales/grafik?from=2026-05&to=2026-03')).body.rows.length, 1);

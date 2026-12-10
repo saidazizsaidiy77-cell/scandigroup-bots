@@ -67,9 +67,9 @@ let d = { rows: [], turlar: [], mijozlar: [] };
 let tur = new Set();   // group_id; bo'sh — hammasi
 let mijoz = null;
 //  Ko'rinish: null — umumiy (savdo · tushum · qarz); 'tur' — mahsulot
-//  turlari (stol va stul bitta); 'showroom'; 'mijoz' — har mijoz.
+//  turlari (stol va stul bitta); 'showroom'; 'eksport'; 'mijoz' — qolgan mijozlar.
 const KESIM = [[null, 'Umumiy'], ['tur', 'Mahsulot turlari'],
-               ['showroom', 'Showroomlar'], ['mijoz', 'Barcha mijozlar']];
+               ['showroom', 'Showroomlar'], ['eksport', 'Eksport mijozlar'], ['mijoz', 'Barcha mijozlar']];
 let kesim = null;
 try { kesim = KESIM.some(k => k[0] === localStorage.getItem('sg.kesim'))
   ? localStorage.getItem('sg.kesim') : null; } catch (e) {}
@@ -86,7 +86,7 @@ function kesimChips() {
   });
   //  Turlar kesimida tur tanlovi, showroom/mijoz kesimida mijoz tanlovi ma'nosiz
   $('turBox').hidden = kesim === 'tur';
-  $('mijozBox').hidden = kesim === 'showroom' || kesim === 'mijoz';
+  $('mijozBox').hidden = !!kesim && kesim !== 'tur';
 }
 
 function drawKesim() {
@@ -96,7 +96,7 @@ function drawKesim() {
   const nomlar = tur.size && kesim !== 'tur'
     ? d.turlar.filter(t => tur.has(t.id)).map(t => t.name).join(', ') : '';
   const m = d.mijozlar.find(x => x.id === mijoz);
-  const NOM = { tur: 'Mahsulot turlari', showroom: 'Showroomlar', mijoz: 'Mijozlar' }[kesim];
+  const NOM = { tur: 'Mahsulot turlari', showroom: 'Showroomlar', eksport: 'Eksport mijozlar', mijoz: 'Mijozlar' }[kesim];
   $('sarlavha').textContent = 'Savdo — ' + NOM.toLowerCase() + ': '
     + Grafik.oyNom(d.from).toLowerCase() + (d.from.slice(0, 4) !== d.to.slice(0, 4) ? ' ' + d.from.slice(0, 4) : '')
     + ' – ' + Grafik.oyNom(d.to).toLowerCase() + ' ' + d.to.slice(0, 4)
@@ -104,7 +104,7 @@ function drawKesim() {
   const hamma = Q.map((r, i) => ({ nom: r.nom, rang: RANG[i % RANG.length], chiziq: '', q: r.q }));
   //  Grafikda ko'p chiziq o'qilmaydi: mijozlarda eng kattalari + «Boshqalar»
   let chiz = hamma;
-  if (kesim === 'mijoz' && hamma.length > TOP + 1) {
+  if ((kesim === 'mijoz' || kesim === 'eksport') && hamma.length > TOP + 1) {
     const qol = hamma.slice(TOP);
     chiz = [...hamma.slice(0, TOP), { nom: `Boshqalar (${qol.length})`, rang: '#9a9a9a', chiziq: '6 5',
       q: oylar.map((_, i) => qol.reduce((a, r) => a + Number(r.q[i] || 0), 0)) }];
@@ -198,7 +198,7 @@ async function load() {
   if ($('fFrom').value) q.set('from', $('fFrom').value);
   if ($('fTo').value)   q.set('to', $('fTo').value);
   if (tur.size) q.set('group_id', [...tur].join(','));
-  if (mijoz && kesim !== 'showroom' && kesim !== 'mijoz') q.set('customer_id', mijoz);
+  if (mijoz && (!kesim || kesim === 'tur')) q.set('customer_id', mijoz);
   if (kesim) q.set('kesim', kesim);
   if (kesim === 'tur') q.delete('group_id');
   kesimChips();
