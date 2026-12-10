@@ -110,7 +110,7 @@ function drawKesim() {
       q: oylar.map((_, i) => qol.reduce((a, r) => a + Number(r.q[i] || 0), 0)) }];
   }
   const J = sum(hamma.map(r => sum(r.q)));
-  const eng = hamma[0];
+  const eng = hamma.reduce((a, r) => !a || sum(r.q) > sum(a.q) ? r : a, null);
   $('jami').innerHTML = `
     <div class="card"><h2>Jami savdo</h2><div class="kpi">${Grafik.son(J)}<small> $</small></div>
       <p class="muted" style="margin-top:6px;font-size:12px">${esc(NOM)} · ${hamma.length} ta</p></div>
