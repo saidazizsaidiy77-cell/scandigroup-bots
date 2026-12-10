@@ -4264,7 +4264,7 @@ router.get('/grafik', need(...READ), wrap(async (req, res) => {
   //  ★ KESIM (zavod qarori, 2026-12): bitta chiziq o'rniga savdo bo'lib
   //  ko'rsatiladi — `tur` (savdo turkumi; stol va stul BITTA),
   //  `showroom` (nomi «Zelta …» bo'lgan mijozlar — Arca, Palma, Abu Saxiy),
-  //  `mijoz` (har mijoz). Savdo qoidasi yuqoridagi bilan bir xil.
+  //  `mijoz` (har mijoz, showroomlarsiz — ular o'z ko'rinishida). Savdo qoidasi yuqoridagi bilan bir xil.
   const kesim = ['tur', 'showroom', 'mijoz'].includes(req.query.kesim) ? req.query.kesim : null;
   let qatorlar = null;
   if (kesim) {
@@ -4298,6 +4298,7 @@ router.get('/grafik', need(...READ), wrap(async (req, res) => {
           AND (($4::int IS NULL AND $5::text[] IS NULL AND $6::int IS NULL)
                OR (c.id IS NOT NULL AND ${MIJOZ}))
           ${kesim === 'showroom' ? `AND c.name ILIKE 'zelta %'` : ''}
+          ${kesim === 'mijoz' ? `AND (c.name IS NULL OR c.name NOT ILIKE 'zelta %')` : ''}
         GROUP BY ${KALIT}, 3`, p);
     const oylar = rows.map((r) => r.oy);
     const m = new Map();

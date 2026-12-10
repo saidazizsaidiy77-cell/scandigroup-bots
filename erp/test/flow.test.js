@@ -15101,7 +15101,7 @@ test('grafik: savdo/tushum/qarz va kirim/to\'lov/qarz boshqa hisobotlar bilan bi
     yaqin(yig(t.rows, 'tushum'), yig(g.rows, 'tushum'), 'tur tushumga tegmaydi');
   }
   //  ★ Kesimlar: turlar va mijozlar bo'yicha bo'lingan savdo jami — umumiy savdo
-  for (const k of ['tur', 'mijoz']) {
+  for (const k of ['tur']) {
     const x = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=' + k)).body;
     assert.equal(x.kesim, k);
     assert.ok(x.qatorlar.length > 0, k + ': qator bor');
@@ -15113,6 +15113,11 @@ test('grafik: savdo/tushum/qarz va kirim/to\'lov/qarz boshqa hisobotlar bilan bi
   assert.ok(!tq.some(r => r.nom === 'Stol' || r.nom === 'Stul'), 'stol va stul bitta');
   const sh = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=showroom')).body;
   assert.ok(sh.qatorlar.every(r => /^zelta /i.test(r.nom)), 'showroom — faqat Zelta …');
+  //  Mijozlar ko'rinishi showroomsiz: mijozlar + showroomlar = umumiy savdo
+  const mj = (await admin('GET', '/api/sales/grafik?from=2025-01&to=2027-12&kesim=mijoz')).body.qatorlar;
+  assert.ok(!mj.some(r => /^zelta /i.test(r.nom)), 'mijozlarda showroom yo\'q');
+  const qyig = (q) => q.reduce((a, r) => a + r.q.reduce((s, v) => s + v, 0), 0);
+  yaqin(qyig(mj) + qyig(sh.qatorlar), yig(g.rows, 'savdo'), 'mijozlar + showroomlar = savdo');
   assert.equal((await admin('GET', '/api/sales/grafik?kesim=yoq')).body.qatorlar, null);
   //  Oraliq teskari yozilsa ham ochiladi; 36 oydan oshmaydi
   assert.equal((await admin('GET', '/api/sales/grafik?from=2026-05&to=2026-03')).body.rows.length, 1);
