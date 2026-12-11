@@ -514,6 +514,9 @@ tr.click:hover td{background:var(--surface-2)}
   /* Oxirgi ustun — tahrirlash tugmalari: qog'ozda bosib bo'lmaydi */
   .log th:last-child,.log td:last-child{display:none}
   .log .src{font-size:7.5px;color:#444}
+  /* ★ Konverlar orasida aniq chiziq (zavod qarori, 2026-12): qog'ozda
+     qatorlar bir-biriga qo'shilib ketmasin, ko'z qatorni adashtirmasin. */
+  #tbl.log tbody td{border-bottom:1.2px solid #000!important}
   .log .src.fakt,.log .src.late{color:#000;font-weight:600}
   .tag{border:1px solid #999;color:#000;background:#fff}
 }

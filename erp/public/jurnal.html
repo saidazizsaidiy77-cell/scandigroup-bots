@@ -154,6 +154,7 @@ const STATUS = { production:['warn','ishlab chiqarishda'], fg:['ok','T/M omborda
                  shipped:['','jo\'natilgan'], cancelled:['bad','bekor'] };
 
 let ref = null, rows = [], customers = [], timer = null;
+let bosma = false;   // chop etish paytida — bo'lingan konver bitta qator
 // Saralash serverda bajariladi: ro'yxat 500 qator bilan cheklangan, faqat
 // ko'rinib turganini saralash noto'g'ri javob beradi.
 let sort = { col: 'started_on', dir: 'desc' };
@@ -348,6 +349,40 @@ function filterText(){
   return bits.length ? bits.join('  \u00b7  ') : 'Filtrsiz \u2014 butun jurnal';
 }
 
+const lakKatak = (r) => !r.lak_on && boshlanmagan(r) ? sanaKatak(r, null)
+  : dateWithSrc(r.lak_on, r.lak_src, r.lak_late);
+const mijozKatak = (r) => r.customer_id ? esc(r.customer_name)
+  : '<span class="muted">T/M ombor</span>';
+
+//  ★ CHOP ETISHDA KONVER BITTA QATOR (zavod qarori, 2026-12). Bo'lingan
+//  konver (10 tadan 3 tasi keyingi bo'limda) saytda bir nechta qator
+//  bo'lib turadi — har bo'lagini alohida o'tkazish kerak. Qog'ozda esa
+//  tsex boshlig'i konverni BITTA qator qilib o'qiydi: soni jami,
+//  «Qayerda» ustunida har bo'lak o'z soni bilan. Sanalar va mijoz bir
+//  xil bo'lsa bir marta, farq qilsa har biri yoziladi.
+function birlashtir(list){
+  const m = new Map();
+  for (const r of list) {
+    if (!m.has(r.conveyor_no)) m.set(r.conveyor_no, []);
+    m.get(r.conveyor_no).push(r);
+  }
+  const bir = (g, f) => [...new Set(g.map(f))].join('<div style="height:4px"></div>');
+  const sum = (g, k) => g.reduce((s, r) => s + Number(r[k] || 0), 0);
+  return [...m.values()].map(g => g.length === 1 ? g[0] : {
+    ...g[0],
+    qty: sum(g, 'qty'), booked_qty: sum(g, 'booked_qty'), free_qty: sum(g, 'free_qty'),
+    note: [...new Set(g.map(r => r.note).filter(Boolean))].join(' · '),
+    _joy: g.map(r => `${r.section ? esc(r.section) : '<span class="muted">boshlanmagan</span>'}
+      — <strong>${r.qty}</strong> ta${r.section ? `<div class="muted" style="font-size:11.5px">${
+        r.waiting ? 'buyurtma kutilmoqda' : esc(r.shop || '')}</div>` : ''}`)
+      .join('<div style="height:4px"></div>'),
+    _lak:   bir(g, lakKatak),
+    _pack:  bir(g, r => dateCell(r, r.pack_on, r.pack_src, r.pack_late)),
+    _fg:    bir(g, r => sanaKatak(r, r.fg_on, r.fg_src, r.fg_late)),
+    _mijoz: bir(g, mijozKatak),
+  });
+}
+
 function printJournal(){
   const now = new Date();
   const kun = `${String(now.getDate()).padStart(2,'0')}.${
@@ -357,7 +392,10 @@ function printJournal(){
   $('printHead').innerHTML = `
     <h1>Ishlab chiqarish jurnali \u00b7 Scandi Group</h1>
     <div class="meta">${esc(filterText())}</div>
-    <div class="meta">${rows.length} ta konver \u00b7 chop etildi ${kun} ${soat}</div>`;
+    <div class="meta">${new Set(rows.map(r => r.conveyor_no)).size} ta konver \u00b7 chop etildi ${kun} ${soat}</div>`;
+  bosma = true; render();
+  //  Chop etish oynasi yopilgach sayt yana bo'lingan ko'rinishga qaytadi
+  window.addEventListener('afterprint', () => { bosma = false; render(); }, { once: true });
   window.print();
 }
 
@@ -413,7 +451,7 @@ function render(){
   ].map(([t, v, s]) => `<div class="card"><h2>${t}</h2><div class="kpi">${v}</div>
       <div class="muted" style="font-size:13px">${s}</div></div>`).join('');
 
-  $('tB').innerHTML = rows.length ? rows.map(r => `
+  $('tB').innerHTML = rows.length ? (bosma ? birlashtir(rows) : rows).map(r => `
     <tr onclick="toggleBron(${r.id}, event)" style="cursor:pointer">
       <td class="k">${canMove && r.status === 'production'
         ? `<input type="checkbox" class="sel" value="${r.id}" style="width:auto" onchange="bulk()">`
@@ -440,16 +478,14 @@ function render(){
       <td class="num">${r.booked_qty
         ? `<strong>${r.booked_qty}</strong>` : '<span class="muted">\u2014</span>'}</td>
       <td class="num${r.free_qty ? '' : ' muted'}">${r.free_qty}</td>
-      <td class="sep">${r.section
+      <td class="sep">${r._joy ? r._joy : r.section
         ? `${esc(r.section)}<div class="muted" style="font-size:11.5px">${
             r.waiting ? 'buyurtma kutilmoqda' : esc(r.shop || '')}</div>`
         : '<span class="muted">boshlanmagan</span>'}</td>
-      <td class="sep">${!r.lak_on && boshlanmagan(r) ? sanaKatak(r, null)
-        : dateWithSrc(r.lak_on, r.lak_src, r.lak_late)}</td>
-      <td>${dateCell(r, r.pack_on, r.pack_src, r.pack_late)}</td>
-      <td>${sanaKatak(r, r.fg_on,   r.fg_src,   r.fg_late)}</td>
-      <td class="sep">${r.customer_id ? esc(r.customer_name)
-            : '<span class="muted">T/M ombor</span>'}</td>
+      <td class="sep">${r._lak ?? lakKatak(r)}</td>
+      <td>${r._pack ?? dateCell(r, r.pack_on, r.pack_src, r.pack_late)}</td>
+      <td>${r._fg ?? sanaKatak(r, r.fg_on,   r.fg_src,   r.fg_late)}</td>
+      <td class="sep">${r._mijoz ?? mijozKatak(r)}</td>
       <td class="act sep">
         ${canMove && r.status === 'production'
           ? `<button onclick="move(${r.id})">O'tkazish</button>` : ''}
@@ -462,7 +498,7 @@ function render(){
         ${canEdit ? `<button class="ic" onclick="edit(${r.id})" title="Tahrirlash">✎</button>` : ''}
         ${canEdit && r.status !== 'cancelled'
           ? `<button class="ic" onclick="cancel_(${r.id})" title="Bekor qilish">×</button>` : ''}</td>
-    </tr>${openBron.has(r.id) ? bronRow(r) : ''}`).join('')
+    </tr>${!bosma && openBron.has(r.id) ? bronRow(r) : ''}`).join('')
     : '<tr><td class="muted" colspan="16">Jurnal bo\'sh. Boshlang\'ich qoldiqni kiriting.</td></tr>';
 
 
