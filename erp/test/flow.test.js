@@ -3398,6 +3398,29 @@ test('maxsus buyurtma: guruh, harf, turkum; tannarxda ish haqi', async () => {
   const shk = tf.ishbay.find((x) => x.qty > 0);
   assert.equal(shk.qty, 2);
   assert.equal(shk.summa, 30);
+
+  //  ★ BIR BO'LAGI KIRIB, QOLGANI TSEXDA — konver «yo'lda» (K26-145):
+  //  birinchi bo'lak kirgan o'tgan oyda qolib ketmaydi.
+  const bo = (await db.query(
+    `INSERT INTO production_units (conveyor_no, product_id, qty, status, fg_on, part)
+     SELECT conveyor_no, product_id, 1, 'fg', '2031-02-20', 2
+       FROM production_units WHERE id = $1 RETURNING id`, [e1.id])).rows[0];
+  const fev = (await admin('GET', '/api/cost?from=2031-02-01&to=2031-02-28')).body.rows;
+  assert.ok(!fev.some((r) => r.conveyor_no === e1.conveyor_no),
+    'qisman kirgan konver o\'tgan oyda turmaydi');
+  const yo = (await admin('GET', '/api/cost?from=2031-03-01&to=2031-03-31&yolda=1')).body.rows
+    .find((r) => r.conveyor_no === e1.conveyor_no);
+  assert.ok(yo, 'yo\'ldagilar bilan ko\'rinadi');
+  assert.equal(yo.kirgan, null);
+  //  To'liq kirgach — oxirgi bo'lak kirgan kun bilan.
+  await db.query(`UPDATE production_units SET status = 'fg', fg_on = '2031-03-15'
+                   WHERE id = $1`, [e1.id]);
+  const tol = (await admin('GET', '/api/cost?from=2031-03-01&to=2031-03-31')).body.rows
+    .find((r) => r.conveyor_no === e1.conveyor_no);
+  assert.equal(String(tol.kirgan).slice(0, 10), '2031-03-15');
+  await db.query(`DELETE FROM production_units WHERE id = $1`, [bo.id]);
+  await db.query(`UPDATE production_units SET status = 'production', fg_on = NULL
+                   WHERE id = $1`, [e1.id]);
   //  Sinov operatsiyasi boshqa testlarning kassa va P&L hisobiga tushmasin.
   await db.query(`DELETE FROM cash_ops WHERE doc_no = 'P31-9001'`);
   await db.query(`DELETE FROM piece_work WHERE conveyor_no = $1`, [e1.conveyor_no]);

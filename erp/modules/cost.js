@@ -119,7 +119,15 @@ const SARF = `
                * u.buy_price)
              FILTER (WHERE u.status <> 'cancelled' AND u.buy_price IS NOT NULL) AS matras,
            MAX(u.buy_price) AS buy_price,
-           MIN(u.fg_on) AS kirgan,
+           --  ★ KONVER TO'LIQ KIRGANDA «KIRGAN» (zavod qarori, 2026-12).
+           --  Bir bo'lagi omborga kirib, qolgani hali tsexda bo'lsa
+           --  konver «yo'lda» turadi: aks holda u birinchi bo'lak
+           --  kirgan o'tgan oyning ro'yxatida qolib, joriy oyda umuman
+           --  ko'rinmasdi (K26-145). To'liq kirgach — OXIRGI bo'lak
+           --  kirgan kun bilan, tannarxi o'shanda tugaydi.
+           CASE WHEN bool_or(u.status = 'production') THEN NULL
+                ELSE MAX(u.fg_on) FILTER (WHERE u.status <> 'cancelled')
+           END AS kirgan,
            MIN(u.started_on) AS boshlangan,
            bool_or(u.status = 'production') AS yolda,
            bool_and(u.is_opening) AS opening
