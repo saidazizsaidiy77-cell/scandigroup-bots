@@ -14782,6 +14782,52 @@ test("xom ashyo tasdig'i: T/M omborga kirishdan oldin", async () => {
   assert.equal(det.status, 200, det.text);
   assert.equal(det.body.narx, true);
 
+  //  ★ JO'NATILGAN BO'LAK — FAQAT O'Z SARFI (izoh: units.js, BOLAK_SARF).
+  //  10 talik P ga 100 yozildi; keyin 1 tasi C ga, 3 tasi B ga ajraldi
+  //  (P da 6 qoldi). C ga o'zi uchun 10, B ga 30, P ga 60 yozildi.
+  //  B: P dagi 100 dan ketgan 4 donaning 3 tasi → 30, + o'zi 30 = 60;
+  //     C ning O'Z 10 tasi B ga o'tmaydi (C dan hech kim ketmagan).
+  //  P: 100 × 6/10 + 60 = 120.  C: 100 dan 1 dona → 10, + 10 = 20.
+  {
+    const P = (await admin('POST', '/api/units/', {
+      items: [{ product_id: yol.id, qty: 10, section_id: OLD.id }] })).body.created[0];
+    const mat = await H.id(`SELECT id FROM materials ORDER BY id LIMIT 1`);
+    const omb = await H.id(`SELECT id FROM warehouses ORDER BY id LIMIT 1`);
+    const yoz = (to, qty, uq, oldin) => db.query(
+      `INSERT INTO material_moves (material_id, qty, from_kind, from_id, to_kind, to_id,
+                                   moved_on, unit_qty, created_at)
+       VALUES ($1, $2, 'warehouse', $3, 'unit', $4, CURRENT_DATE, $5,
+               NOW() - make_interval(mins => $6))`, [mat.id, qty, omb.id, to, uq, oldin]);
+    const ajrat = (part, n, oldin) => H.id(
+      `INSERT INTO production_units (conveyor_no, part, product_id, qty, status, current_section_id,
+                                     created_at)
+       SELECT conveyor_no, $2, product_id, $3, status, current_section_id,
+              NOW() - make_interval(mins => $4)
+         FROM production_units WHERE id = $1 RETURNING id`, [P.id, part, n, oldin]);
+    await yoz(P.id, 100, 10, 120);
+    const C = await ajrat(2, 1, 100);
+    await yoz(C.id, 10, 1, 90);
+    const B = await ajrat(3, 3, 60);
+    await db.query(`UPDATE production_units SET qty = 6 WHERE id = $1`, [P.id]);
+    await yoz(B.id, 30, 3, 0);
+    await yoz(P.id, 60, 6, 0);
+    const jami = async (id) => {
+      const r = await qodir('GET', '/api/units/mat-check/' + id + '/sarf');
+      assert.equal(r.status, 200, r.text);
+      return r.body.rows.filter((x) => x.material_id === mat.id)
+        .reduce((t, x) => t + Number(x.ulush), 0);
+    };
+    const yaqin = (a, b, izoh) => assert.ok(Math.abs(a - b) < 0.01, `${izoh}: ${a} ≠ ${b}`);
+    yaqin(await jami(B.id), 60, '3 talik');
+    yaqin(await jami(P.id), 120, '6 talik');
+    yaqin(await jami(C.id), 20, '1 talik');
+    assert.equal((await admin('GET', '/api/units/mat-check/' + B.id + '/sarf')).status, 403);
+    await db.query(`DELETE FROM material_moves WHERE to_kind = 'unit' AND to_id IN ($1, $2, $3)`,
+      [P.id, B.id, C.id]);
+    await db.query(`DELETE FROM production_units WHERE id IN ($1, $2)`, [B.id, C.id]);
+    await db.query(`UPDATE production_units SET status = 'cancelled' WHERE id = $1`, [P.id]);
+  }
+
   //  ★ ORTIQCHA SARFNI TASDIQLOVCHI TUZATADI (zavod qarori, 2026-12) —
   //  sarf o'tgan kunda yozilgan bo'lsa ham (eski sana qoidasidan istisno)
   const sarfQ = await H.id(
