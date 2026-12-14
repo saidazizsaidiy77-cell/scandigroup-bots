@@ -12,7 +12,7 @@
 //  ombori xodimi yuritadi.
 // ============================================================================
 const express = require('express');
-const { db, wrap, audit, kalit, eskiSana } = require('../db');
+const { db, wrap, audit, kalit, eskiSana, isAdmin } = require('../db');
 const { need } = require('../auth');
 const notify = require('../notify');
 
@@ -2321,6 +2321,53 @@ router.post('/receipts', need(...MANAGE), wrap(async (req, res) => {
                                   warehouse: wh.name, lines: n } }, client);
     await client.query('COMMIT');
     res.json({ id: r.id, doc_no, lines: n });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
+
+//  ★ TA'MINOTCHINI TUZATISH — FAQAT ADMINISTRATOR (zavod qarori,
+//  2026-12). Kirim adashib boshqa ta'minotchiga yozilsa, uni bekor
+//  qilib qayta yozish shart emas: hujjat raqami, qatorlari va
+//  sarflari o'zgarmaydi, faqat qarz bir ta'minotchidan ikkinchisiga
+//  o'tadi. Pulga tegadigan o'zgarish bo'lgani uchun faqat admin va
+//  har biri auditga eski/yangi nomi bilan yoziladi.
+//
+//  Ta'minotchi IKKI joyda turadi: hujjatda (`mat_receipts`, qarz
+//  shundan hisoblanadi) va har qatorning `from_id` sida (material
+//  tarixi). Ikkalasi BIRGA o'zgaradi — biri qolsa tarixda bir nom,
+//  qarzda boshqa nom turardi.
+router.post('/receipts/:id/supplier', need(...MANAGE), wrap(async (req, res) => {
+  if (!isAdmin(req))
+    return res.status(403).json({ error: "Ta'minotchini faqat administrator o'zgartiradi" });
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const r = (await client.query(
+      `SELECT r.id, r.doc_no, r.supplier_id, sp.name AS supplier
+         FROM mat_receipts r JOIN suppliers sp ON sp.id = r.supplier_id
+        WHERE r.id = $1 FOR UPDATE OF r`, [req.params.id])).rows[0];
+    if (!r) throw new Error('Kirim hujjati topilmadi');
+    const sup = (await client.query(
+      `SELECT id, name FROM suppliers WHERE id = $1 AND active`,
+      [Number(req.body.supplier_id) || null])).rows[0];
+    if (!sup) throw new Error("Ta'minotchi tanlanmagan");
+    if (sup.id === r.supplier_id) throw new Error("Ta'minotchi o'zi shu");
+
+    await client.query(
+      `UPDATE mat_receipts SET supplier_id = $2 WHERE id = $1`, [r.id, sup.id]);
+    await client.query(
+      `UPDATE material_moves SET from_id = $2
+        WHERE doc_kind = 'receipt' AND doc_id = $1 AND from_kind = 'supplier'`,
+      [r.id, sup.id]);
+
+    await audit(req, { module: 'materials', action: 'receipt-supplier',
+                       entity: 'mat_receipts', entity_id: r.id,
+                       payload: { doc_no: r.doc_no, from: r.supplier,
+                                  to: sup.name } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true, supplier: sup.name });
   } catch (e) {
     await client.query('ROLLBACK');
     return res.status(e.status || 400).json({ error: e.message });
