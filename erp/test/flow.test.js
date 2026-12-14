@@ -8813,6 +8813,32 @@ test("kirim hujjati: ombor to'ladi, ta'minotchining qarzi oshadi", async () => {
   assert.equal(ro.items[0].material, 'Sinov Kirim LDSP');
   assert.equal(Number(ro.items[0].qty), 100);
 
+  //  ── ★ TA'MINOTCHINI TUZATISH — FAQAT ADMIN. Ombor xodimi
+  //  o'zgartira olmaydi; admin o'zgartirsa qarz yangi ta'minotchiga
+  //  o'tadi, qoldiq esa joyida qoladi.
+  await admin('POST', '/api/purchasing/suppliers',
+    { name: 'Sinov Kirim Boshqa', category: 'MDF' });
+  const tam2 = (await H.id(
+    `SELECT id FROM suppliers WHERE name = 'Sinov Kirim Boshqa'`)).id;
+  const qarz2 = async () => Number((await H.id(
+    `SELECT balance FROM v_supplier_debt WHERE id = $1`, [tam2])).balance);
+  const yol = '/api/materials/receipts/' + k.body.id + '/supplier';
+  assert.equal((await xom('POST', yol, { supplier_id: tam2 })).status, 403,
+    'ombor xodimi ta\'minotchini o\'zgartira olmaydi');
+  const oz = await admin('POST', yol, { supplier_id: tam2 });
+  assert.equal(oz.status, 200, oz.text);
+  assert.equal(await qarz(), 0, 'eski ta\'minotchidan qarz chiqdi');
+  assert.equal(await qarz2(), 2000, 'qarz yangisiga o\'tdi');
+  assert.equal(Number((await H.id(
+    `SELECT COUNT(*) AS n FROM material_moves
+      WHERE doc_kind = 'receipt' AND doc_id = $1 AND from_id <> $2`,
+    [k.body.id, tam2])).n), 0, 'qatorlar ham yangi ta\'minotchida');
+  assert.equal(Number((await xom('GET', '/api/materials/stock')).body.rows
+    .find((r) => r.material_id === m.id).qty), 100, 'qoldiq o\'zgarmadi');
+  //  Qaytarib qo'yamiz — pastdagi tekshiruvlar birinchisini kutadi.
+  assert.equal((await admin('POST', yol, { supplier_id: tam })).status, 200);
+  assert.equal(await qarz(), 2000);
+
   //  ── Bekor qilish: qoldiqdan HAM, qarzdan HAM chiqadi. Ikkinchisi
   //  qolib ketsa hujjat qarzdan chiqar, material esa omborda
   //  turaverardi.

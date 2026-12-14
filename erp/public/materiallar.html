@@ -1631,7 +1631,10 @@ async function kirimKor(id) {
               r.cancel_note ? ' · ' + esc(r.cancel_note) : ''}</p>`}
         <div class="row" style="gap:20px;flex-wrap:wrap;margin-bottom:14px">
           <div><div class="muted" style="font-size:12px">Ta'minotchi</div>
-            <b>${esc(r.supplier)}</b></div>
+            <span id="kSupJoy"><b>${esc(r.supplier)}</b>${!q && adminmi()
+              ? ` <button style="padding:2px 8px;font-size:12px"
+                   onclick="kirimSupOch(${r.id}, ${r.supplier_id})"
+                   >✎ O'zgartirish</button>` : ''}</span></div>
           <div><div class="muted" style="font-size:12px">Ombor</div>
             <b>${esc(r.warehouse)}</b></div>
           <div><div class="muted" style="font-size:12px">Sana</div>
@@ -1664,6 +1667,30 @@ async function kirimKor(id) {
           Bekor qilinsa mol omborga qaytadi va ta'minotchining qarzi
           yana ko'tariladi.</p>`}
       </div></div>`;
+}
+
+//  Kirimning ta'minotchisini tuzatish — FAQAT ADMINISTRATOR (server
+//  ham tekshiradi). Hujjat va qatorlar o'zgarmaydi, qarz yangi
+//  ta'minotchiga o'tadi.
+const adminmi = () => (App.me()?.roles || []).some((x) => x.code === 'admin');
+function kirimSupOch(id, joriy) {
+  $('kSupJoy').innerHTML = `<select id="kSupYangi">${(ref.suppliers || [])
+      .map((x) => `<option value="${x.id}"${x.id === joriy ? ' selected' : ''
+        }>${esc(x.name)}</option>`).join('')}</select>
+    <button class="primary" style="padding:4px 10px"
+      onclick="kirimSupSaqla(${id})">Saqlash</button>
+    <button style="padding:4px 10px" onclick="kirimKor(${id})">Bekor</button>`;
+}
+async function kirimSupSaqla(id) {
+  const sel = $('kSupYangi');
+  const nom = sel.options[sel.selectedIndex]?.text;
+  if (!confirm(`Ta'minotchi «${nom}» ga o'zgartirilsinmi? Hujjatning qarzi ham unga o'tadi.`)) return;
+  try {
+    await App.api(`/api/materials/receipts/${id}/supplier`,
+      { method: 'POST', body: JSON.stringify({ supplier_id: Number(sel.value) }) });
+    toast("Ta'minotchi o'zgartirildi");
+    await load(); await kirimKor(id);
+  } catch (e) { toast(e.message, true); }
 }
 
 //  O'CHIRILMAYDI, bekor qilinadi: qoldiqdan ham, ta'minotchining
