@@ -4270,6 +4270,77 @@ const MAT_HUQUQ = 'production.matcheck';
 //  `?all=1` — ZAVODDAGI HAMMASI (zavod qarori, 2026-11): tasdiqlovchi
 //  faqat jo'natilganini emas, tsexda yurgan istalgan konverning sarfini
 //  ham ko'radi — raqam bo'yicha bitta qator, faqat o'qish.
+//  ★ JO'NATILGAN BO'LAK — FAQAT O'Z SARFI (zavod qarori, 2026-12).
+//  10 talik konverdan 3 tasi jo'natilsa, tasdiqlovchi O'SHA 3 TAGA
+//  ketgan xom ashyoni ko'radi, qolgan 7 tanikini emas:
+//    · bo'lakning o'ziga yozilgani — to'liq; yozilgan paytda bo'lakda
+//      ko'proq dona bo'lgan bo'lsa (keyin undan ajratilgan) — shu
+//      donalarning ulushi: son × bo'lak / o'sha paytdagi dona
+//      (`unit_qty`, izoh: sql/materials.sql);
+//    · BOSHQA bo'lakka (U) bu bo'lak ajralishidan OLDIN yozilgani —
+//      faqat U dan KEYIN CHIQIB KETGAN donalar ulushi. Yozilganda U da
+//      `unit_qty` dona edi, hozir `U.qty`: farqi ajralib ketgan. Ular
+//      o'sha yozuvdan keyin ochilgan bo'laklarga tarqalgan, shu bo'lak
+//      ham ulardan biri:
+//        son / unit_qty × ketgan × bo'lak / keyin ochilganlar donasi.
+//      1 talik bo'lakning O'Z kartoni shunda boshqasiga o'tmaydi
+//      (ketgan = 0). Qaysi bo'lak qaysisidan ajralgani saqlanmaydi —
+//      bir paytda bir nechta bo'lakdan ajralsa, bu o'rtacha; odatiy
+//      holatda (butun konverdan bo'linish) aniq. `unit_qty` siz eski
+//      yozuvda — konverning dona ulushi.
+//    · boshqa bo'lakka u ajralgandan KEYIN yozilgani — bu bo'lakka
+//      tegishli emas.
+//  `$1` — bo'lak id lari ro'yxati (int[]).
+const BOLAK_SARF = `
+  SELECT b.id AS bolak_id, mv.id, mv.material_id, mv.qty, mv.unit_qty, mv.moved_on,
+         mv.worker_id, mv.from_id, mv.from_kind, u.part, (mv.to_id = b.id) AS ozi,
+         CASE WHEN mv.to_id = b.id
+              THEN mv.qty * b.qty / GREATEST(COALESCE(mv.unit_qty, u.qty), b.qty, 1)
+              WHEN mv.unit_qty IS NULL
+              THEN mv.qty * b.qty / GREATEST(k.dona, 1)
+              ELSE mv.qty / GREATEST(mv.unit_qty, 1)
+                   * GREATEST(mv.unit_qty - u.qty, 0)
+                   * b.qty / GREATEST((
+                       SELECT SUM(p.qty) FROM production_units p
+                        WHERE lower(p.conveyor_no) = lower(b.conveyor_no)
+                          AND p.id <> u.id AND p.status <> 'cancelled'
+                          AND p.created_at > mv.created_at), b.qty, 1)
+         END AS ulush
+    FROM production_units b
+    JOIN LATERAL (
+      SELECT SUM(p.qty) FILTER (WHERE p.status <> 'cancelled') AS dona
+        FROM production_units p WHERE lower(p.conveyor_no) = lower(b.conveyor_no)) k ON true
+    JOIN production_units u ON lower(u.conveyor_no) = lower(b.conveyor_no)
+    JOIN material_moves mv  ON mv.to_kind = 'unit' AND mv.to_id = u.id AND mv.status = 'ok'
+   WHERE b.id = ANY($1::int[])
+     AND (mv.to_id = b.id OR mv.created_at < b.created_at)`;
+
+router.get('/mat-check/:id/sarf', need(MAT_HUQUQ), wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows } = await db.query(
+    `WITH ortacha AS (
+       SELECT place_id, material_id,
+              SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
+              / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
+                AS price
+         FROM v_material_flow WHERE kind = 'warehouse'
+        GROUP BY place_id, material_id)
+     SELECT s.id, s.qty, s.ulush::NUMERIC(16,4) AS ulush, s.ozi, s.part, s.unit_qty,
+            s.moved_on, m.id AS material_id, m.name AS material, m.uom,
+            wk.name AS worker, o.price::NUMERIC(16,4) AS price
+       FROM (${BOLAK_SARF}) s
+       JOIN materials m      ON m.id = s.material_id
+       LEFT JOIN workers wk  ON wk.id = s.worker_id
+       LEFT JOIN ortacha o   ON o.place_id = s.from_id AND o.material_id = s.material_id
+                            AND s.from_kind = 'warehouse'
+      WHERE s.ulush > 0
+      ORDER BY s.moved_on, s.id`, [[id]]);
+  const u = (await db.query(
+    `SELECT id, conveyor_no, qty, part FROM production_units WHERE id = $1`, [id])).rows[0];
+  if (!u) return res.status(404).json({ error: 'Konver topilmadi' });
+  res.json({ unit: u, rows });
+}));
+
 router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
   //  `?all=fg` — T/M OMBORDAGI konverlar (zavod qarori, 2026-12): omborga
   //  kirib bo'lgan konverning sarfi ham shu jadvalda ko'rinadi — o'qish.
@@ -4329,15 +4400,29 @@ router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
         GROUP BY 1),
      donaga AS (
        SELECT r.k, r.product_id, r.ochildi, s.summa / NULLIF(r.dona, 0) AS pd
-         FROM raqam r JOIN sarf s ON s.k = r.k)
+         FROM raqam r JOIN sarf s ON s.k = r.k),
+     --  Jo'natilgan bo'lakning O'Z sarfi (izoh: BOLAK_SARF). «Zavoddagi
+     --  hammasi» va «T/M omborda» raqam bo'yicha — u yerda raqam jami.
+     bolak AS (
+       SELECT s.bolak_id, COUNT(*)::int AS qator, SUM(s.ulush * o.price) AS summa,
+              COUNT(*) FILTER (WHERE o.price IS NULL)::int AS narxsiz
+         FROM (${BOLAK_SARF.replace('$1::int[]', 'ARRAY(SELECT id FROM kut)')}) s
+         LEFT JOIN ortacha o ON o.place_id = s.from_id AND o.material_id = s.material_id
+                            AND s.from_kind = 'warehouse'
+        WHERE ${hammasi ? 'false' : 'true'}
+        GROUP BY 1)
      SELECT u.id, u.conveyor_no, u.zqty AS qty, u.product_id, u.joy,
             pr.name AS product, g.name AS product_type,
             COALESCE(array_to_string(u.shops, ', '), sh.name, csh.name) AS shop,
             u.shops, u.handover_on, u.fg_on, w.name AS sent_by,
             r.dona AS total_qty,
+            ${hammasi ? `
             COALESCE(s.qator, 0) AS lines, COALESCE(s.narxsiz, 0) AS no_price,
             s.summa::NUMERIC(16,2) AS summa,
-            (s.summa / NULLIF(r.dona, 0))::NUMERIC(16,2) AS per_dona,
+            (s.summa / NULLIF(r.dona, 0))::NUMERIC(16,2) AS per_dona,` : `
+            COALESCE(bl.qator, 0) AS lines, COALESCE(bl.narxsiz, 0) AS no_price,
+            bl.summa::NUMERIC(16,2) AS summa,
+            (bl.summa / NULLIF(u.qty, 0))::NUMERIC(16,2) AS per_dona,`}
             prev.pd::NUMERIC(16,2) AS prev_per_dona, prev.k AS prev_no,
             pr.std_cost
        FROM kut u
@@ -4349,6 +4434,7 @@ router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
        LEFT JOIN workers w    ON w.id = u.handover_by
        LEFT JOIN raqam r      ON r.k = lower(u.conveyor_no)
        LEFT JOIN sarf s       ON s.k = lower(u.conveyor_no)
+       LEFT JOIN bolak bl     ON bl.bolak_id = u.id
        --  Solishtirish: shu mahsulotning sarfi bor OLDINGI raqami
        LEFT JOIN LATERAL (
          SELECT d.k, d.pd FROM donaga d
