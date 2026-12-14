@@ -164,7 +164,7 @@ async function tafsilot(r) {
   const dona = r.total_qty || r.qty;
   const el = $('det' + r.id);
   if (!el) return;
-  el.innerHTML = ok.length ? `<table style="font-size:13px;margin:6px 0 10px">
+  el.innerHTML = ok.length ? bolaklar(ok, [...jami.keys()]) + `<table style="font-size:13px;margin:6px 0 10px">
     <thead><tr><th>Material</th><th class="num">Soni</th><th class="num">Donaga</th>
       <th class="num">Summa, $</th><th>Kim kiritgan</th></tr></thead>
     <tbody>${[...jami.values()].sort((a, b) => b.summa - a.summa).map((j) => `<tr>
@@ -179,6 +179,51 @@ async function tafsilot(r) {
     <a href="/konver.html?no=${encodeURIComponent(r.conveyor_no)}" target="_blank">Konver pasporti
       (+ Xom ashyo) →</a>`
     : `<p class="late">Bu konverga xom ashyo umuman yozilmagan.</p>`;
+}
+
+//  ★ BO'LAKLAR BO'YICHA (zavod qarori, 2026-12). Yuqoridagi jadval
+//  RAQAMNING jami sarfi — bo'lingan konverda «3 talikka qancha, 5
+//  talikka qancha» degan savolga javob bermasdi. Bu yerda har ustun —
+//  bitta bo'lak va sarf yozilgan PAYTDAGI dona soni (`unit_qty`, izoh:
+//  sql/materials.sql): bo'linishdan oldin 10 taga yozilgani «10 ta
+//  uchun» bo'lib alohida turadi, aks holda u 5 talikka tushib qolardi.
+//  Donasiga to'g'ri kelgani boshqa bo'laklardagidan 25% dan ko'p
+//  bo'lsa qizil — ortiqcha yozilgan bo'lishi mumkin.
+function bolaklar(ok, tartib) {
+  const son = (v) => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+  const G = new Map();
+  for (const x of ok) {
+    const dona = Number(x.unit_qty || x.unit_now) || 1;
+    const k = x.unit_id + '|' + dona;
+    const g = G.get(k) || { part: x.part, dona, oldin: x.unit_qty && x.unit_qty !== x.unit_now,
+      jo: x.unit_status === 'shipped', fg: x.unit_status === 'fg', kun: x.moved_on, m: new Map() };
+    g.m.set(x.material_id, (g.m.get(x.material_id) || 0) + Number(x.qty));
+    G.set(k, g);
+  }
+  if (G.size < 2) return '';
+  const gs = [...G.values()].sort((a, b) => a.part - b.part || String(a.kun).localeCompare(String(b.kun)));
+  const nom = new Map(ok.map((x) => [x.material_id, [x.material, x.uom]]));
+  const bosh = gs.map((g) => `<th class="num">${g.part}-bo'lak<div style="font-size:12px;color:var(--text)">
+      <b>${g.dona} ta</b> uchun</div><div class="muted" style="font-size:11px;font-weight:400">${
+      g.oldin ? "bo'linishdan oldin" : g.jo ? "jo'natilgan" : g.fg ? 'T/M omborda' : 'tsexda'}</div></th>`).join('');
+  const qator = tartib.map((id) => {
+    const dd = gs.map((g) => g.m.has(id) ? g.m.get(id) / g.dona : null);
+    const bor = dd.filter((v) => v != null);
+    const eng = bor.length > 1 ? Math.min(...bor) : null;
+    const [m, uom] = nom.get(id);
+    return `<tr><td>${esc(m)}</td>${gs.map((g, i) => {
+      if (dd[i] == null) return '<td class="num muted">—</td>';
+      const ko = eng != null && eng > 0 && dd[i] > eng * 1.25;
+      return `<td class="num${ko ? ' late' : ''}">${son(g.m.get(id))} ${esc(uom || '')}
+        <div style="font-size:11px" class="${ko ? 'late' : 'muted'}">donaga ${son(dd[i])}${ko ? ' ▲' : ''}</div></td>`;
+    }).join('')}</tr>`;
+  }).join('');
+  return `<h3 style="margin:8px 0 4px;font-size:14px">Bo'laklar bo'yicha</h3>
+    <p class="muted" style="font-size:12px;margin:0 0 6px">Har bo'lakka nechta dona uchun nima yozilgan.
+      <span class="late">Qizil ▲</span> — donasiga boshqa bo'lakdagidan 25% dan ko'p.</p>
+    <div style="overflow-x:auto"><table style="font-size:13px;margin:0 0 14px;width:auto">
+    <thead><tr><th>Material</th>${bosh}</tr></thead><tbody>${qator}</tbody></table></div>
+    <h3 style="margin:8px 0 4px;font-size:14px">Konver bo'yicha jami</h3>`;
 }
 
 //  ★ ORTIQCHA SARFNI TUZATISH (zavod qarori, 2026-12): tasdiqlovchi

@@ -1129,6 +1129,8 @@ router.get('/conveyor', need(...VIEW, 'production.view', 'production.entry',
             m.id AS material_id, m.name AS material, m.code, m.uom,
             w.name AS warehouse, sc.name AS section,
             wk.name AS worker, u.part,
+            --  Bo'lak (xom ashyo tasdig'ida har bo'lakning o'z sarfi)
+            u.id AS unit_id, u.qty AS unit_now, u.status AS unit_status,
             o.price::NUMERIC(16,4) AS price
        FROM material_moves mv
        JOIN production_units u ON u.id = mv.to_id
