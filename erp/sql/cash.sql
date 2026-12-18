@@ -803,6 +803,9 @@ SELECT date_trunc('month', o.op_date)::date AS mon,
  WHERE o.status = 'ok'
    AND NOT (o.from_kind IN ('account', 'worker')
         AND o.to_kind   IN ('account', 'worker'))
+   --  Oylikdan ushlab qolish (izoh: `mat_sales.pay_op_id`) — pul
+   --  kassaga ham, qo'lga ham tegmagan.
+   AND NOT (o.from_kind = 'customer' AND o.to_kind = 'expense')
  GROUP BY 1, 2, 3, 4, 5, 6, 7, 8;
 
 -- ═══════════════════════════════════ MIJOZ BALANSI — TO'LOVLAR BILAN
@@ -872,6 +875,13 @@ CREATE TABLE IF NOT EXISTS mat_sales (
   cancel_note  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mat_sales_customer ON mat_sales(customer_id);
+--  ★ XODIMGA SOTUV — OYLIGIDAN USHLANADI (zavod qarori, 2026-12).
+--  `staff_id` — xaridor xodim bo'lsa kimligi; `pay_op_id` — ushlab
+--  qolish hujjati: BITTA kassa operatsiyasi, mijoz → harajat (oylik
+--  moddasi, `staff_id` bilan). Qarz yopiladi, oyligida «to'landi»
+--  bo'ladi, kassaga esa tegilmaydi — pul aslida qimirlamagan.
+ALTER TABLE mat_sales ADD COLUMN IF NOT EXISTS staff_id  INT REFERENCES workers(id);
+ALTER TABLE mat_sales ADD COLUMN IF NOT EXISTS pay_op_id INT REFERENCES cash_ops(id);
 
 DROP VIEW IF EXISTS v_customer_sales CASCADE;
 CREATE VIEW v_customer_sales AS

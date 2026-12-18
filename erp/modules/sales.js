@@ -2816,6 +2816,7 @@ async function zavodTushumi(mon) {
   return Number((await db.query(
     `SELECT COALESCE(SUM(amount_usd), 0) AS s FROM cash_ops
       WHERE from_kind = 'customer' AND status = 'ok'
+        AND to_kind <> 'expense'   -- oylikdan ushlangani tushum emas
         AND date_trunc('month', op_date)::date = $1::date`, [mon])).rows[0].s);
 }
 //  Kutilmoqda — pul kirim sanasi (`orders.payment_on`) shu oyning
@@ -4087,6 +4088,7 @@ async function oylikMijozXabari(client) {
        LEFT JOIN LATERAL (
          SELECT SUM(o.amount_usd) AS summa FROM cash_ops o
           WHERE o.from_kind = 'customer' AND o.from_id = c.id
+            AND o.to_kind <> 'expense'
             AND o.status = 'ok'
             AND o.op_date >= ${OY} AND o.op_date < ${OY2}) t ON true
       WHERE c.active
@@ -4127,6 +4129,7 @@ async function oylikKanalXabari(client) {
        LEFT JOIN LATERAL (
          SELECT SUM(o.amount_usd) AS summa FROM cash_ops o
           WHERE o.from_kind = 'customer' AND o.from_id = c.id
+            AND o.to_kind <> 'expense'
             AND o.status = 'ok'
             AND o.op_date >= ${OY} AND o.op_date < ${OY2}) t ON true
       WHERE c.active

@@ -303,6 +303,7 @@ SELECT k.worker_id                                   AS worker_id,
   FROM cash_ops o
   JOIN kim k ON k.customer_id = o.from_id
  WHERE o.from_kind = 'customer' AND o.status = 'ok'
+   AND o.to_kind <> 'expense'   -- oylikdan ushlangani tushum emas
  GROUP BY 1, 2
 UNION ALL
 --  2. AKB — oraliqda mahsulot OLGAN mijozlar soni (zavod qarori):
