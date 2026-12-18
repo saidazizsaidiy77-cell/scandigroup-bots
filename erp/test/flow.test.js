@@ -15822,6 +15822,84 @@ test('xom ashyo sotuvi: ombor kamayadi, yangi xaridor qarzi, foyda-zarar qatori'
   assert.equal(await pl('income'), 0);
 });
 
+test('xodimga xom ashyo sotuvi: oyligidan bitta tugma bilan ushlanadi, kassa qimirlamaydi', async () => {
+  const { db } = require('../db');
+  const xom = await xodim('Sinov ushlash mudir', 'xom_ombor');
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE code = 'XOM'`)).id;
+  await admin('POST', '/api/purchasing/suppliers', { name: 'Sinov Ushlash Tam', category: 'MDF' });
+  const tam = (await H.id(`SELECT id FROM suppliers WHERE name = 'Sinov Ushlash Tam'`)).id;
+  const m = (await xom('POST', '/api/materials',
+    { name: 'Sinov Ushlash MDF', uom: 'list', category: 'MDF' })).body;
+  await xom('POST', '/api/materials/receipts', { supplier_id: tam, warehouse_id: wh, ccy: 'USD',
+    items: [{ material_id: m.id, qty: 10, price: 20 }] });
+  const ish = (await H.id(
+    `INSERT INTO workers (name, shop_id) VALUES ('Sinov Ushlash Ishchi',
+       (SELECT id FROM shops WHERE code = 'KORPUS')) RETURNING id`)).id;
+  const oy = (await H.id(`SELECT to_char(CURRENT_DATE, 'YYYY-MM') AS m`)).m;
+  const hisob = async () => {
+    const r = (await admin('GET', '/api/payroll?month=' + oy)).body.rows.find((x) => x.id === ish);
+    return Number(r.paid_usd);
+  };
+  const raqam = async (sql, p) => Number((await H.id(sql, p)).n);
+  const kassa = () => raqam(`SELECT COALESCE(SUM(total_usd), 0) AS n FROM v_cash_balance`);
+  const oqim = () => raqam(`SELECT COALESCE(SUM(amount_usd), 0) AS n FROM v_cash_month`);
+  const tushum = async () => Number((await admin('GET',
+    `/api/cash/dashboard?from=${oy}&to=${oy}`)).body.oylar[0].pul);
+  const oldin = [await kassa(), await oqim(), await tushum()];
+
+  const f = (await xom('GET', '/api/materials/sales/form')).body;
+  assert.ok(f.staff.some((x) => x.id === ish), 'xodimlar ro\'yxatda');
+  const sot = (b) => xom('POST', '/api/materials/sales', { warehouse_id: wh, ...b });
+  const s1 = await sot({ staff_id: ish, items: [{ material_id: m.id, qty: 3, price: 25 }] });
+  assert.equal(s1.status, 200, s1.text);
+  const bal = () => raqam(`SELECT balance AS n FROM v_customer_sales WHERE id = $1`,
+    [s1.body.customer_id]);
+  assert.equal(await bal(), 75);
+
+  const yol = `/api/materials/sales/${s1.body.id}/oylikdan`;
+  const savdo = await xodim('Sinov ushlash savdo', 'sotuvchi');
+  assert.equal((await savdo('POST', yol, { month: oy })).status, 403);
+  assert.equal((await xom('POST', yol, { month: '2020-01' })).status, 400, 'yopilgan oy');
+  const u = await xom('POST', yol, { month: oy });
+  assert.equal(u.status, 200, u.text);
+  assert.equal(await bal(), 0, 'qarz yopildi');
+  assert.equal(await hisob(), 75, 'oyligida to\'landi');
+  assert.deepEqual([await kassa(), await oqim(), await tushum()], oldin,
+    'kassa, pul oqimi va tushum o\'zgarmadi');
+  const op = await H.id(`SELECT i.name FROM cash_ops o JOIN expense_items i ON i.id = o.expense_item_id
+                          WHERE o.doc_no = $1`, [u.body.doc_no]);
+  assert.equal(op.name, 'Oylik korpus', 'modda xodimning tsexidan');
+  assert.equal((await xom('POST', yol, { month: oy })).status, 400, 'ikkinchi marta yo\'q');
+
+  //  Kassir hujjatni bekor qilsa — qarz qaytadi va yana ushlash mumkin
+  const opId = (await H.id(`SELECT id FROM cash_ops WHERE doc_no = $1`, [u.body.doc_no])).id;
+  assert.equal((await admin('PATCH', '/api/cash/ops/' + opId, {})).status, 200);
+  assert.equal(await bal(), 75);
+  assert.equal((await xom('GET', '/api/materials/sales/' + s1.body.id)).body.pay_doc, null);
+  //  25 $ naqd to'lagan — faqat qolgani ushlanadi
+  const kId = (await H.id(`SELECT id FROM cash_accounts WHERE code = 'MAIN'`)).id;
+  assert.equal((await admin('POST', '/api/cash/ops', { from_kind: 'customer',
+    from_id: s1.body.customer_id, to_kind: 'account', to_id: kId,
+    currency: 'USD', amount: 25 })).status, 200);
+  assert.equal(Number((await xom('POST', yol, { month: oy })).body.amount_usd), 50);
+  assert.equal(await hisob(), 50);
+
+  //  Sotuv bekor — ushlangani ham qaytadi
+  assert.equal((await xom('POST', `/api/materials/sales/${s1.body.id}/cancel`, {})).status, 200);
+  assert.equal(await hisob(), 0);
+  assert.equal(await bal(), -25, 'naqd to\'lagani avans bo\'lib qoldi');
+
+  //  So'mda: qarz tiyinigacha yopiladi. Mijoz nomi bilan yozilgan eski
+  //  sotuvda xodim tugma yonida tanlanadi.
+  const s2 = await sot({ customer_name: 'Sinov Ushlash Eski', ccy: 'UZS', rate: 12345,
+    items: [{ material_id: m.id, qty: 3, price: 333333 }] });
+  const y2 = `/api/materials/sales/${s2.body.id}/oylikdan`;
+  assert.equal((await xom('POST', y2, { month: oy })).status, 400, 'xodimsiz');
+  assert.equal((await xom('POST', y2, { month: oy, staff_id: ish })).status, 200);
+  assert.equal(await raqam(`SELECT balance AS n FROM v_customer_sales WHERE id = $1`,
+    [s2.body.customer_id]), 0);
+});
+
 test('eski sana: ombor hujjatini orqa sana bilan faqat administrator yozadi', async () => {
   //  ★ ZAVOD QARORI (2026-12): sanoqdan keyin qoldiq o'tmishda o'zgarmasin
   delete process.env.ERP_ESKI_SANA_OCHIQ;

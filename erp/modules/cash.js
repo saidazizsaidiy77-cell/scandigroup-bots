@@ -1406,6 +1406,7 @@ router.get('/dashboard', need(...READ), wrap(async (req, res) => {
                 SUM(amount_usd)::numeric AS s
            FROM cash_ops
           WHERE from_kind = 'customer' AND status = 'ok'
+            AND to_kind <> 'expense'
             AND op_date >= $1::date
             AND op_date < ($2::date + INTERVAL '1 month')
           GROUP BY 1)
@@ -1883,3 +1884,4 @@ async function kassaXabari(client) {
 
 module.exports = router;
 module.exports.kassaXabari = kassaXabari;
+module.exports.nextDocNo = nextDocNo;

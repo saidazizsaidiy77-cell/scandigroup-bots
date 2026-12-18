@@ -15,6 +15,7 @@ const express = require('express');
 const { db, wrap, audit, kalit, eskiSana, isAdmin } = require('../db');
 const { need } = require('../auth');
 const notify = require('../notify');
+const { nextDocNo: kassaRaqami } = require('./cash');
 
 const router = express.Router();
 
@@ -3557,12 +3558,19 @@ const SOTUV_SQL = `
          x.customer_id, c.name AS customer, c.phone AS customer_phone,
          x.warehouse_id, w.name AS warehouse,
          cw.name AS created_by_name, xw.name AS cancelled_by_name,
+         x.staff_id, st.name AS staff,
+         --  Oylikdan ushlangani (bekor qilingan hujjat sanalmaydi)
+         po.doc_no AS pay_doc, po.amount_usd AS pay_usd,
+         to_char(po.pl_month, 'YYYY-MM') AS pay_month, pw.name AS pay_staff,
          COALESCE(i.items, '[]'::json) AS items
     FROM mat_sales x
     JOIN customers  c ON c.id = x.customer_id
     JOIN warehouses w ON w.id = x.warehouse_id
     LEFT JOIN workers cw ON cw.id = x.created_by
     LEFT JOIN workers xw ON xw.id = x.cancelled_by
+    LEFT JOIN workers st ON st.id = x.staff_id
+    LEFT JOIN cash_ops po ON po.id = x.pay_op_id AND po.status = 'ok'
+    LEFT JOIN workers pw ON pw.id = po.staff_id
     LEFT JOIN LATERAL (
       SELECT JSON_AGG(JSON_BUILD_OBJECT(
                'material_id', mm.material_id, 'material', mt.name, 'uom', mt.uom,
@@ -3575,15 +3583,16 @@ const SOTUV_SQL = `
 
 //  Forma uchun: omborlar (zavod xom ashyo omborlari, doirada) va mijozlar
 router.get('/sales/form', need(...MANAGE), wrap(async (req, res) => {
-  const [wh, cu] = await Promise.all([
+  const [wh, cu, st] = await Promise.all([
     db.query(`SELECT w.id, w.name FROM warehouses w
                WHERE w.kind = 'material' AND w.is_active AND NOT w.is_toll
                  AND ($1::int[] IS NULL
                       OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($1))
                ORDER BY w.shop_id NULLS FIRST, w.name`, [whDoira(req)]),
     db.query(`SELECT id, name, phone FROM customers WHERE active ORDER BY name`),
+    db.query(`SELECT id, name FROM workers WHERE active ORDER BY name`),
   ]);
-  res.json({ warehouses: wh.rows, customers: cu.rows });
+  res.json({ warehouses: wh.rows, customers: cu.rows, staff: st.rows });
 }));
 
 //  Tanlangan ombordagi qoldiq va o'rtacha narx (tannarx)
@@ -3630,8 +3639,20 @@ router.post('/sales', need(...MANAGE), wrap(async (req, res) => {
     await client.query('BEGIN');
     //  Xaridor: tanlangan mijoz yoki YANGI (nomi bilan). Nomi bor
     //  mijoz qayta ochilmaydi — o'sha mijozga yoziladi.
-    let cu;
-    if (req.body.customer_id) {
+    //  Xaridor XODIM bo'lsa uning nomidagi mijoz ochiladi (qarz mijozda
+    //  yuradi), hujjatda esa kimligi turadi — oyligidan ushlash uchun.
+    let cu, staff = null;
+    if (req.body.staff_id) {
+      staff = (await client.query(
+        `SELECT id, name, phone FROM workers WHERE id = $1 AND active`,
+        [req.body.staff_id])).rows[0];
+      if (!staff) throw new Error('Bunday xodim yo\'q');
+      cu = (await client.query(
+        `INSERT INTO customers (name, phone, note)
+         VALUES ($1, $2, 'Xodim — xom ashyo xaridori')
+         ON CONFLICT (lower(name)) DO UPDATE SET active = true
+         RETURNING id, name`, [staff.name, trim(staff.phone)])).rows[0];
+    } else if (req.body.customer_id) {
       cu = (await client.query(`SELECT id, name FROM customers WHERE id = $1`,
         [req.body.customer_id])).rows[0];
     } else {
@@ -3658,11 +3679,12 @@ router.post('/sales', need(...MANAGE), wrap(async (req, res) => {
     const doc_no = await nextSaleNo(client);
     const x = (await client.query(
       `INSERT INTO mat_sales (doc_no, customer_id, warehouse_id, doc_on, ccy, rate,
-                              note, created_by)
-       VALUES ($1,$2,$3,COALESCE($4::date, CURRENT_DATE),$5,$6,$7,$8)
+                              note, created_by, staff_id)
+       VALUES ($1,$2,$3,COALESCE($4::date, CURRENT_DATE),$5,$6,$7,$8,$9)
        RETURNING id, doc_on`,
       [doc_no, cu.id, wh.id, SANA(req.body.doc_on), ccy,
-       ccy === 'UZS' ? rate : null, trim(req.body.note), req.user.id])).rows[0];
+       ccy === 'UZS' ? rate : null, trim(req.body.note), req.user.id,
+       staff ? staff.id : null])).rows[0];
 
     let n = 0;
     for (const it of items) {
@@ -3711,13 +3733,100 @@ router.post('/sales', need(...MANAGE), wrap(async (req, res) => {
   } finally { client.release(); }
 }));
 
+//  ★ OYLIGIDAN USHLAB QOLISH (zavod qarori, 2026-12; izoh: sql/cash.sql,
+//  `mat_sales.pay_op_id`). Tugmani ombor mudirining O'ZI bosadi. «Pul
+//  olindi» va «oylik berildi» ikki yozuv EMAS: kassaga pul tegmagan,
+//  shuning uchun bitta operatsiya — mijoz → oylik moddasi.
+//
+//  Modda so'ralmaydi: xodimga OXIRGI yozilgan oylik moddasi, u bo'lmasa
+//  tsexiniki yoki guruhiniki (`expense_items.shop_id` / `staff_group`).
+//
+//  Summa — sotuvniki, lekin xaridorning qolgan QARZIDAN ko'p emas: bir
+//  qismini kassaga naqd to'lagan bo'lsa faqat qoldig'i ushlanadi.
+router.post('/sales/:id/oylikdan', need(...MANAGE), wrap(async (req, res) => {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const x = (await client.query(
+      `SELECT x.*, EXISTS (SELECT 1 FROM cash_ops o
+                WHERE o.id = x.pay_op_id AND o.status = 'ok') AS ushlangan
+         FROM mat_sales x JOIN warehouses w ON w.id = x.warehouse_id
+        WHERE x.id = $1 AND x.status = 'ok'
+          AND ($2::int[] IS NULL
+               OR COALESCE(w.owner_shop_id, w.shop_id, 0) = ANY($2))
+        FOR UPDATE OF x`, [Number(req.params.id) || 0, whDoira(req)])).rows[0];
+    if (!x) throw new Error('Sotuv hujjati topilmadi');
+    if (x.ushlangan) throw new Error('Bu sotuv oylikdan allaqachon ushlangan');
+
+    const w = (await client.query(
+      `SELECT w.id, w.name, w.staff_group, COALESCE(w.shop_id, sc.shop_id) AS shop_id
+         FROM workers w LEFT JOIN sections sc ON sc.id = w.section_id
+        WHERE w.id = $1 AND w.active`,
+      [Number(req.body.staff_id) || x.staff_id])).rows[0];
+    if (!w) throw new Error('Xodim tanlanmagan');
+
+    //  Oy: joriy yoki o'tgan. Eskirog'i yopilgan hisobni o'zgartirardi —
+    //  uni faqat administrator yozadi (`eskiSana` bilan bir xil idiom).
+    const m = String(req.body.month || '').slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new Error('Oy tanlanmagan');
+    const ruxsat = (await client.query(
+      `SELECT $1::date BETWEEN date_trunc('month', CURRENT_DATE) - interval '1 month'
+                           AND date_trunc('month', CURRENT_DATE) AS ok`, [m + '-01'])).rows[0].ok;
+    if (!ruxsat && !isAdmin(req))
+      throw new Error('Faqat shu oy yoki o\'tgan oy oyligidan ushlanadi');
+
+    const item = (await client.query(
+      `SELECT i.id FROM expense_items i
+         LEFT JOIN LATERAL (SELECT MAX(o.id) AS oxirgi FROM cash_ops o
+            WHERE o.staff_id = $1 AND o.expense_item_id = i.id AND o.status = 'ok') t ON true
+        WHERE i.active AND i.needs_worker AND lower(i.name) LIKE 'oylik%'
+          AND (t.oxirgi IS NOT NULL OR i.shop_id = $2 OR i.staff_group = $3)
+        ORDER BY t.oxirgi DESC NULLS LAST, (i.shop_id = $2) DESC NULLS LAST, i.id
+        LIMIT 1`, [w.id, w.shop_id, w.staff_group])).rows[0];
+    if (!item) throw new Error(`${w.name}: oylik moddasi topilmadi — `
+      + 'Xodimlar sahifasida tsexini yoki guruhini belgilang');
+
+    //  Bir xaridorning ikki sotuvi bir vaqtda ushlansa ikkalasi ham eski
+    //  qarzni ko'rmasin.
+    await client.query(`SELECT 1 FROM customers WHERE id = $1 FOR UPDATE`, [x.customer_id]);
+    const qarz = Number((await client.query(
+      `SELECT balance FROM v_customer_sales WHERE id = $1`, [x.customer_id])).rows[0].balance);
+    const usd = Math.min(Number(x.amount_usd), qarz);
+    if (!(usd > 0)) throw new Error('Xaridorning qarzi yo\'q — pulini to\'lab bo\'lgan');
+    const som = x.ccy === 'UZS';
+    const amount = som ? Math.round(usd * Number(x.rate) * 100) / 100 : usd;
+
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('cash_doc_no'))`);
+    const op = (await client.query(
+      `INSERT INTO cash_ops (doc_no, from_kind, from_id, to_kind, currency, amount, rate,
+                             pl_month, expense_item_id, note, created_by, staff_id)
+       VALUES ($1, 'customer', $2, 'expense', $3, $4, $5, $6::date, $7, $8, $9, $10)
+       RETURNING id, doc_no, amount_usd`,
+      [await kassaRaqami(client), x.customer_id, som ? 'UZS' : 'USD', amount,
+       som ? x.rate : null, m + '-01', item.id,
+       `Oylikdan ushlandi — xom ashyo ${x.doc_no}`, req.user.id, w.id])).rows[0];
+    await client.query(
+      `UPDATE mat_sales SET pay_op_id = $2, staff_id = $3 WHERE id = $1`, [x.id, op.id, w.id]);
+
+    await audit(req, { module: 'materials', action: 'sale-payroll', entity: 'mat_sales',
+                       entity_id: x.id,
+                       payload: { doc_no: x.doc_no, pay_doc: op.doc_no, staff: w.name,
+                                  month: m, amount_usd: op.amount_usd } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true, doc_no: op.doc_no, amount_usd: op.amount_usd, staff: w.name });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    return res.status(e.status || 400).json({ error: e.message });
+  } finally { client.release(); }
+}));
+
 //  Adashib yozilgani bekor qilinadi: mol omborga qaytadi, qarz kamayadi
 router.post('/sales/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
     const x = (await client.query(
-      `SELECT x.id, x.doc_no, x.doc_on FROM mat_sales x
+      `SELECT x.id, x.doc_no, x.doc_on, x.pay_op_id FROM mat_sales x
          JOIN warehouses w ON w.id = x.warehouse_id
         WHERE x.id = $1 AND x.status = 'ok'
           AND ($2::int[] IS NULL
@@ -3731,6 +3840,10 @@ router.post('/sales/:id/cancel', need(...MANAGE), wrap(async (req, res) => {
       `UPDATE mat_sales SET status = 'cancelled', cancelled_by = $2,
               cancelled_at = NOW(), cancel_note = $3 WHERE id = $1`,
       [x.id, req.user.id, trim(req.body.note)]);
+    //  Oyligidan ushlangani ham birga qaytadi: mol yo'q — ushlash ham yo'q
+    if (x.pay_op_id) await client.query(
+      `UPDATE cash_ops SET status = 'cancelled' WHERE id = $1 AND status = 'ok'`,
+      [x.pay_op_id]);
     await audit(req, { module: 'materials', action: 'sale-cancel', entity: 'mat_sales',
                        entity_id: x.id, payload: { doc_no: x.doc_no } }, client);
     await client.query('COMMIT');
