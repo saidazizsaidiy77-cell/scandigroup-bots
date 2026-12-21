@@ -2435,6 +2435,8 @@ router.patch('/:id', need(...UNITS), wrap(async (req, res) => {
         return res.status(400).json({
           error: `${oldUnit.conveyor_no}: ${bron} tasi buyurtmada — ` +
                  `avval konverni qaytaring` });
+      const yozuv = await hisobiBor(db, Number(req.params.id));
+      if (yozuv) return res.status(400).json({ error: yozuv });
     }
   }
 
@@ -4314,6 +4316,62 @@ const BOLAK_SARF = `
     JOIN material_moves mv  ON mv.to_kind = 'unit' AND mv.to_id = u.id AND mv.status = 'ok'
    WHERE b.id = ANY($1::int[])
      AND (mv.to_id = b.id OR mv.created_at < b.created_at)`;
+
+//  ★ SARFI YOKI ISH HAQI BOR KONVER BEKOR QILINMAYDI (zavod qarori,
+//  2026-12). Bekor qilish faqat holatni o'zgartiradi: material omborga
+//  qaytmaydi, ishbay esa xodimning hisobida qolaveradi — yo'q konver
+//  uchun. Avval o'sha yozuvlar o'z yo'li bilan qaytariladi, keyin konver.
+//
+//  Bo'lak ajralishidan OLDIN yozilgani ham sanaladi (`BOLAK_SARF`; ish
+//  haqida ham shu qoida): u bu bo'lakning donalariga ham ketgan. Boshqa
+//  bo'lakning o'ziniki esa sanalmaydi. Konverga umumiy yozilgan ish haqi
+//  (`unit_id` ham, `move_id` ham yo'q) hamma bo'lakka tegishli.
+//  ★ RAQAM QAYTA ISHLATILADI (S26-461: 24 talik bekor, o'sha raqam bilan
+//  yangi 12 talik): bekor qilinganining yozuvi yangisini to'smaydi.
+//  Xato matnini qaytaradi, yozuv bo'lmasa — null.
+async function hisobiBor(client, id) {
+  const [mat, ish, u] = await Promise.all([
+    client.query(
+      `SELECT m.name, m.uom, ROUND(SUM(s.ulush), 2)::float AS qty,
+              BOOL_AND(s.ozi) AS ozi
+         FROM (${BOLAK_SARF}) s JOIN materials m ON m.id = s.material_id
+        WHERE s.ulush > 0
+          AND (s.ozi OR EXISTS (SELECT 1 FROM material_moves x
+                 JOIN production_units e ON e.id = x.to_id
+                WHERE x.id = s.id AND e.status <> 'cancelled'))
+        GROUP BY m.id ORDER BY m.name`, [[id]]),
+    client.query(
+      `SELECT w.name, SUM(p.amount)::float AS summa,
+              BOOL_AND(COALESCE(p.unit_id, mv.unit_id) IS NOT DISTINCT FROM b.id) AS ozi
+         FROM production_units b
+         JOIN piece_work p ON p.conveyor_no = b.conveyor_no
+         LEFT JOIN unit_moves mv ON mv.id = p.move_id
+         JOIN workers w ON w.id = p.worker_id
+        WHERE b.id = $1
+          AND (COALESCE(p.unit_id, mv.unit_id) = b.id
+               OR COALESCE(p.unit_id, mv.unit_id) IS NULL
+               OR (p.created_at < b.created_at AND EXISTS (
+                     SELECT 1 FROM production_units e
+                      WHERE e.id = COALESCE(p.unit_id, mv.unit_id)
+                        AND e.status <> 'cancelled')))
+        GROUP BY w.id ORDER BY w.name`, [id]),
+    client.query(`SELECT conveyor_no FROM production_units WHERE id = $1`, [id]),
+  ]);
+  if (!mat.rows.length && !ish.rows.length) return null;
+  const royxat = (r, f) => r.slice(0, 5).map((x) => '• ' + f(x)
+      + (x.ozi ? '' : ' (bo\'linishdan oldin)')).join('\n')
+    + (r.length > 5 ? `\n• yana ${r.length - 5} ta` : '');
+  return [
+    `${u.rows[0].conveyor_no} bekor qilinmadi — unga yozilgan hisob bor.`,
+    mat.rows.length ? `\nXom ashyo (${mat.rows.length} xil):\n`
+      + royxat(mat.rows, (x) => `${x.name} — ${x.qty} ${x.uom || ''}`.trim()) : '',
+    ish.rows.length ? '\nIsh haqi:\n'
+      + royxat(ish.rows, (x) => `${x.name} — ${x.summa.toFixed(2)} $`) : '',
+    '\nAvval ' + [mat.rows.length ? 'xom ashyo sarfini bekor qiling' : '',
+      ish.rows.length ? 'o\'tkazishni qaytaring (ish haqi o\'chadi)' : '']
+      .filter(Boolean).join(' va ') + ', keyin konverni.',
+  ].filter(Boolean).join('\n');
+}
 
 router.get('/mat-check/:id/sarf', need(MAT_HUQUQ), wrap(async (req, res) => {
   const id = Number(req.params.id);

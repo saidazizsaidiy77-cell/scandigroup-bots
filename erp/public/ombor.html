@@ -1065,7 +1065,8 @@ async function doCancel(id, no, qty) {
     closeMove();
     toast(`${no} bekor qilindi`);
     await loadStock();
-  } catch (e) { toast(e.message, true); }
+  //  Sabab ko'p qatorli (sarf va ish haqi ro'yxati) — o'qib ulgurilsin
+  } catch (e) { alert(e.message); }
 }
 
 //  Soni jurnaldagi tahrir bilan bir xil yo'ldan o'tadi (`PATCH /api/units/:id`):

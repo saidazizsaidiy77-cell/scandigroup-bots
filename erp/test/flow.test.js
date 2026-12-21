@@ -14722,6 +14722,62 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
 //  Belgi hech kimda bo'lmasa qoida uxlaydi; qo'yilgach T/M omborga
 //  jo'natilgan konver «ma'qul» deyilmaguncha qabul qilinmaydi, rad
 //  etilgani esa sabab bilan tsexga qaytadi.
+test('sarfi yoki ish haqi bor konver bekor qilinmaydi', async () => {
+  const { db } = require('../db');
+  const ZBOR = (await H.id(`SELECT id FROM sections WHERE code = 'STU-ZBOR'`)).id;
+  const pid = (await H.id(`SELECT product_id AS id FROM v_product_route
+    WHERE section_id = $1 ORDER BY product_id LIMIT 1`, [ZBOR])).id;
+  const ochir = (u) => admin('PATCH', '/api/units/' + u, { status: 'cancelled' });
+  const holat = async (u) => (await H.id(
+    `SELECT status FROM production_units WHERE id = $1`, [u])).status;
+  const u = (await admin('POST', '/api/units/', { items: [
+    { product_id: pid, qty: 4, section_id: ZBOR }] })).body.created[0];
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE code = 'XOM'`)).id;
+  const mat = (await H.id(`INSERT INTO materials (name, uom, category)
+    VALUES ('Sinov bekor mato', 'm', 'FURN') RETURNING id`)).id;
+  const mv = (await H.id(
+    `INSERT INTO material_moves (material_id, qty, from_kind, from_id, to_kind, to_id, unit_qty)
+     VALUES ($1, 8, 'warehouse', $2, 'unit', $3, 4) RETURNING id`, [mat, wh, u.id])).id;
+  const ishchi = (await H.id(
+    `INSERT INTO workers (name) VALUES ('Sinov bekor ishchi') RETURNING id`)).id;
+  const um = (await H.id(`INSERT INTO unit_moves (unit_id, section_id, qty)
+    VALUES ($1, $2, 4) RETURNING id`, [u.id, ZBOR])).id;
+  await db.query(
+    `INSERT INTO piece_work (move_id, conveyor_no, product_id, section_id, worker_id, qty, rate)
+     VALUES ($1, $2, $3, $4, $5, 4, 3)`, [um, u.conveyor_no, pid, ZBOR, ishchi]);
+
+  const r = await ochir(u.id);
+  assert.equal(r.status, 400, r.text);
+  assert.match(r.body.error, /Sinov bekor mato — 8 m/);
+  assert.match(r.body.error, /Sinov bekor ishchi — 12\.00 \$/);
+  assert.equal(await holat(u.id), 'production');
+
+  //  Keyin ajralgan bo'lak: sarf uning donalariga ham ketgan
+  const b = (await H.id(
+    `INSERT INTO production_units (conveyor_no, part, product_id, qty, status, current_section_id)
+     VALUES ($1, 2, $2, 1, 'production', $3) RETURNING id`, [u.conveyor_no, pid, ZBOR])).id;
+  await db.query(`UPDATE production_units SET qty = 3 WHERE id = $1`, [u.id]);
+  const rb = await ochir(b);
+  assert.equal(rb.status, 400);
+  assert.match(rb.body.error, /Sinov bekor mato — 2 m \(bo'linishdan oldin\)/);
+
+  //  Sarf bekor — ish haqi hali to'sadi; u ham o'chsa — bekor bo'ladi
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE id = $1`, [mv]);
+  const r2 = await ochir(u.id);
+  assert.equal(r2.status, 400);
+  assert.doesNotMatch(r2.body.error, /Xom ashyo/);
+  await db.query(`DELETE FROM unit_moves WHERE id = $1`, [um]);
+
+  //  Boshqa bo'lakka KEYIN yozilgani bu bo'lakni to'smaydi
+  await db.query(
+    `INSERT INTO material_moves (material_id, qty, from_kind, from_id, to_kind, to_id, unit_qty)
+     VALUES ($1, 3, 'warehouse', $2, 'unit', $3, 3)`, [mat, wh, u.id]);
+  assert.equal((await ochir(b)).status, 200);
+  assert.equal(await holat(b), 'cancelled');
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE material_id = $1`, [mat]);
+  assert.equal((await ochir(u.id)).status, 200);
+});
+
 test("xom ashyo tasdig'i: T/M omborga kirishdan oldin", async () => {
   const { db } = require('../db');
   const ZBOR = await H.id(`SELECT id FROM sections WHERE code = 'STU-ZBOR'`);
