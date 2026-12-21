@@ -10589,6 +10589,59 @@ test('to\'rtala panel ham ochiladi — doirasi bor xodimda ham', async () => {
 //  (`KUNLIK`), lekin matnni va kimga borishini modulning O'ZI hal
 //  qiladi. Test aynan o'sha funksiyalarni chaqiradi: jadvalni kutib
 //  o'tirish testni soatga bog'lab qo'yardi.
+test('kunlik kassa xabari: chiqim turkum va modda bo\'yicha', async () => {
+  const { db } = require('../db');
+  const cash = require('../modules/cash');
+  //  Tranzaksiya qaytariladi — boshqa testlarning kassasi o'zgarmasin.
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`UPDATE cash_ops SET op_date = op_date - 1
+                    WHERE op_date = CURRENT_DATE - 1`);
+    const bosh = await cash.kassaXabari(c);
+    assert.ok(!bosh.body.includes('Chiqim turkumlari'), "chiqimsiz kunda bo'lim yo'q");
+
+    const q = async (sql, p) => (await c.query(sql, p)).rows[0].id;
+    const acc = await q(`SELECT id FROM cash_accounts ORDER BY id LIMIT 1`);
+    const acc2 = await q(`SELECT id FROM cash_accounts ORDER BY id DESC LIMIT 1`);
+    const wk = await q(`SELECT id FROM workers ORDER BY id LIMIT 1`);
+    const sup = await q(`INSERT INTO suppliers (name) VALUES ('Sinov chiqim taminotchi')
+                         RETURNING id`);
+    const modda = (g, n) => q(`SELECT id FROM expense_items
+      WHERE group_code = $1 AND lower(name) = lower($2)`, [g, n]);
+    const tol = await modda('TAMIN', "Ta'minotchilarga to'lov");
+    const yet = await modda('TAMIN', 'Yetkazib berish xarajati');
+    const gaz = await modda('KOMUNAL', 'Gaz');
+    let n = 0;
+    const op = (kind, id, item, usd, status = 'ok') => c.query(
+      `INSERT INTO cash_ops (doc_no, op_date, from_kind, from_id, to_kind, to_id,
+                             currency, amount, rate, expense_item_id, status, pl_month)
+       VALUES ($1, CURRENT_DATE - 1, 'account', $2, $3, $4, 'USD', $5, 1, $6, $7,
+               CASE WHEN $3 = 'expense'
+                    THEN date_trunc('month', CURRENT_DATE)::date END)`,
+      [`SINOV-CHIQIM-${++n}`, acc, kind, id, usd, item, status]);
+    await op('supplier', sup, tol, 1000);
+    await op('supplier', sup, tol, 500);
+    await op('expense', yet, yet, 50);
+    await op('expense', gaz, gaz, 200);
+    await op('expense', gaz, gaz, 9999, 'cancelled');
+    await op('worker', wk, null, 300);
+    await op('account', acc2, null, 70);
+
+    const { body } = await cash.kassaXabari(c);
+    const kutilgan = [
+      'Kecha kassadan chiqdi: 2 120,00 $', '', 'Chiqim turkumlari:',
+      "Ta'minot — 1 550,00 $",
+      "   • Ta'minotchilarga to'lov — 1 500,00 $",
+      '   • Yetkazib berish xarajati — 50,00 $',
+      "Xodim qo'liga pul (podotchyot) — 300,00 $",
+      "Kommunal to'lovlar — 200,00 $",
+      '   • Gaz — 200,00 $',
+      'Kassalar aro va valyuta almashish — 70,00 $', ''].join('\n');
+    assert.ok(body.includes(kutilgan), body);
+  } finally { await c.query('ROLLBACK'); c.release(); }
+});
+
 test('kunlik xabarlar: menejer qarzi, rahbariyat xulosasi, muddat', async () => {
   const { db } = require('../db');
   const sales = require('../modules/sales');
