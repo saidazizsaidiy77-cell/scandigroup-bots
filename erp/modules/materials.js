@@ -574,12 +574,11 @@ router.get('/moves', need(...VIEW), wrap(async (req, res) => {
 //
 //      OXIRGI narx     bugun qancha so'rashyapti
 //      OLDINGI narx    o'tgan safar qancha edi \u2014 o'zgarish shundan
-//      O'RTACHA narx   ombor qoldig'i qaysi bahoda turibdi
+//      O'RTACHA narx   hamma kirimlarniki
 //
-//  ★ O'RTACHA NARX — `v_material_stock` dagi bilan BIR XIL formula
-//  (`SUM(qty × narx) / SUM(qty)`, faqat KIRGAN qatorlar bo'yicha):
-//  ikki joyda ikki xil hisoblansa ombor qiymati bilan bu sahifa
-//  bir-biridan ajralib ketardi.
+//  ★ O'RTACHA NARX — `SUM(qty × narx) / SUM(qty)`, faqat KIRGAN qatorlar
+//  bo'yicha. Ombor qiymati undan farq qiladi: u qolgan partiyalarniki
+//  (sql/materials.sql, «FAKT NARX»).
 //
 //  ★ FAQAT NARXI BOR QATORLAR. Narx IXTIYORIY (javonda turgan
 //  materialning bahosi hali ma'lum bo'lmasligi mumkin) va narxsiz
@@ -1119,14 +1118,7 @@ router.get('/conveyor', need(...VIEW, 'production.view', 'production.entry',
   if (!no) return res.status(400).json({ error: 'Konver raqami yozilmagan' });
   const narx = SARF_NARX.some((p) => req.user.permissions.includes(p));
   const { rows } = await db.query(
-    `WITH ortacha AS (
-       SELECT place_id, material_id,
-              SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-              / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-                AS price
-         FROM v_material_flow WHERE kind = 'warehouse'
-        GROUP BY place_id, material_id)
-     SELECT mv.id, mv.qty, mv.unit_qty, mv.moved_on, mv.status, mv.note,
+    `SELECT mv.id, mv.qty, mv.unit_qty, mv.moved_on, mv.status, mv.note,
             m.id AS material_id, m.name AS material, m.code, m.uom,
             w.name AS warehouse, sc.name AS section,
             wk.name AS worker, u.part,
@@ -1139,9 +1131,7 @@ router.get('/conveyor', need(...VIEW, 'production.view', 'production.entry',
        LEFT JOIN warehouses w ON w.id = mv.from_id AND mv.from_kind = 'warehouse'
        LEFT JOIN sections sc  ON sc.id = w.section_id
        LEFT JOIN workers wk   ON wk.id = mv.worker_id
-       LEFT JOIN ortacha o    ON o.place_id = mv.from_id
-                             AND o.material_id = mv.material_id
-                             AND mv.from_kind = 'warehouse'
+       LEFT JOIN material_fakt o ON o.move_id = mv.id
       WHERE mv.to_kind = 'unit' AND lower(u.conveyor_no) = lower($1)
       ORDER BY mv.moved_on, mv.id`, [no]);
   if (!narx) rows.forEach((r) => { delete r.price; });
@@ -1151,20 +1141,12 @@ router.get('/conveyor', need(...VIEW, 'production.view', 'production.entry',
   //  buyurtmada shu mahsulotdan chiqqan donaga bo'linadi (`order_no` +
   //  `product_id` — `sotilgan-narx` bilan bir xil bog'lanish).
   const furn = narx ? (await db.query(
-    `WITH ortacha AS (
-       SELECT place_id, material_id,
-              SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-              / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-                AS price
-         FROM v_material_flow WHERE kind = 'warehouse'
-        GROUP BY place_id, material_id),
-     f AS (
+    `WITH f AS (
        SELECT o.order_no, mv.product_id,
-              SUM(mv.qty * COALESCE(mv.price_usd, a.price)) AS summa
+              SUM(mv.qty * COALESCE(a.price, mv.price_usd)) AS summa
          FROM material_moves mv
          JOIN orders o ON o.id = mv.to_id AND o.status = 'shipped'
-         LEFT JOIN ortacha a ON a.place_id = mv.from_id
-                            AND a.material_id = mv.material_id
+         LEFT JOIN material_fakt a ON a.move_id = mv.id
         WHERE mv.to_kind = 'order' AND mv.status = 'ok'
         GROUP BY 1, 2),
      s AS (
@@ -1997,24 +1979,15 @@ router.get('/furn/order/:id', need(...VIEW), wrap(async (req, res) => {
     //  xil: qatorning o'z narxi, bo'lmasa manba omborning o'rtacha kirim
     //  narxi. Faqat narx huquqi borida (`SARF_NARX`).
     db.query(
-      `WITH ortacha AS (
-         SELECT place_id, material_id,
-                SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-                / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-                  AS price
-           FROM v_material_flow WHERE kind = 'warehouse'
-          GROUP BY place_id, material_id)
-       SELECT mv.id, mv.product_id, mv.qty, mv.moved_on, mv.status,
+      `SELECT mv.id, mv.product_id, mv.qty, mv.moved_on, mv.status,
               m.name AS material, m.code, m.uom, w.name AS warehouse,
               wk.name AS worker,
-              COALESCE(mv.price_usd, a.price)::numeric(16,4) AS price
+              COALESCE(a.price, mv.price_usd)::numeric(16,4) AS price
          FROM material_moves mv
          JOIN materials m ON m.id = mv.material_id
          LEFT JOIN warehouses w ON w.id = mv.from_id AND mv.from_kind = 'warehouse'
          LEFT JOIN workers wk   ON wk.id = mv.worker_id
-         LEFT JOIN ortacha a    ON a.place_id = mv.from_id
-                               AND a.material_id = mv.material_id
-                               AND mv.from_kind = 'warehouse'
+         LEFT JOIN material_fakt a ON a.move_id = mv.id
         WHERE mv.to_kind = 'order' AND mv.to_id = $1
         ORDER BY mv.id`, [o.id]),
   ]);
@@ -3534,13 +3507,11 @@ router.post('/supply-report', need('purchasing.view', 'purchasing.manage'),
 //  qarzi oshadi, foyda-zararda «Xom ashyo sotuvi» qatori. Xaridor —
 //  mijozlar ro'yxatidan yoki shu yerning o'zida YANGI mijoz.
 //
-//  Tannarx — sotuv paytidagi manba omborning o'rtacha kirim narxi
-//  (`v_material_flow`, ombor qiymati bilan AYNAN bir xil formula).
-const ORTACHA_NARX = `
-  SELECT SUM(f.qty * f.price_usd) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL)
-         / NULLIF(SUM(f.qty) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL), 0) AS narx
-    FROM v_material_flow f
-   WHERE f.kind = 'warehouse' AND f.place_id = $1 AND f.material_id = $2`;
+//  Tannarx — sotuv paytida manba omborda turganining haqiqiy narxi
+//  (`v_material_stock`).
+const QOLDIQ_NARX = `
+  SELECT s.price AS narx FROM v_material_stock s
+   WHERE s.warehouse_id = $1 AND s.material_id = $2`;
 
 async function nextSaleNo(client) {
   //  `XS` — «Xom ashyo Sotuvi»: konver (`Q26-`), qaytarish (`QT`)
@@ -3599,7 +3570,7 @@ router.get('/sales/form', need(...MANAGE), wrap(async (req, res) => {
 router.get('/sales/stock', need(...MANAGE), wrap(async (req, res) => {
   const { rows } = await db.query(
     `SELECT s.material_id, s.material, s.uom, s.qty,
-            (SELECT (${ORTACHA_NARX.replace('$1', 's.warehouse_id').replace('$2', 's.material_id')}))::numeric(16,4) AS cost
+            s.price AS cost
        FROM v_material_stock s
        JOIN warehouses w ON w.id = s.warehouse_id
       WHERE s.warehouse_id = $1 AND s.qty > 0
@@ -3696,7 +3667,7 @@ router.post('/sales', need(...MANAGE), wrap(async (req, res) => {
       if (!Number.isFinite(price) || price <= 0)
         throw new Error(`«${mt.name}» — sotuv narxi yozilmagan`);
       await yetarlimi(client, wh.id, mt.id, qty, mt.name);
-      const narx = (await client.query(ORTACHA_NARX, [wh.id, mt.id])).rows[0].narx;
+      const narx = (await client.query(QOLDIQ_NARX, [wh.id, mt.id])).rows[0]?.narx;
       await client.query(
         `INSERT INTO material_moves (material_id, qty, from_kind, from_id,
                                      to_kind, to_id, moved_on, note,

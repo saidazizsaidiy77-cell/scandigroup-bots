@@ -5,8 +5,8 @@
 --  Sababi IKKITA va ikkalasi ham yopiladi:
 --    1. kimdir eski sana bilan yozadi, tuzatadi yoki bekor qiladi —
 --       yozuv QULFLANADI (triggerlar: sql/oy-qulf.sql);
---    2. hech kim eski sanaga tegmasa ham tannarx siljiydi: material
---       narxi — O'RTACHA kirim narxi, ertangi kirim uni o'zgartiradi —
+--    2. hech kim eski sanaga tegmasa ham tannarx siljishi mumkin:
+--       kechikkan sarf yoki kirim narxini tuzatish uni o'zgartiradi —
 --       hisobotning o'zi SURATGA olinadi (`pl_yopiq`, `cogs_yopiq`,
 --       `closed_months.kapital`).
 --
