@@ -4380,21 +4380,13 @@ async function hisobiBor(client, id) {
 router.get('/mat-check/:id/sarf', need(MAT_HUQUQ), wrap(async (req, res) => {
   const id = Number(req.params.id);
   const { rows } = await db.query(
-    `WITH ortacha AS (
-       SELECT place_id, material_id,
-              SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-              / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-                AS price
-         FROM v_material_flow WHERE kind = 'warehouse'
-        GROUP BY place_id, material_id)
-     SELECT s.id, s.qty, s.ulush::NUMERIC(16,4) AS ulush, s.ozi, s.part, s.unit_qty,
+    `SELECT s.id, s.qty, s.ulush::NUMERIC(16,4) AS ulush, s.ozi, s.part, s.unit_qty,
             s.moved_on, m.id AS material_id, m.name AS material, m.uom,
             wk.name AS worker, o.price::NUMERIC(16,4) AS price
        FROM (${BOLAK_SARF}) s
        JOIN materials m      ON m.id = s.material_id
        LEFT JOIN workers wk  ON wk.id = s.worker_id
-       LEFT JOIN ortacha o   ON o.place_id = s.from_id AND o.material_id = s.material_id
-                            AND s.from_kind = 'warehouse'
+       LEFT JOIN material_fakt o ON o.move_id = s.id
       WHERE s.ulush > 0
       ORDER BY s.moved_on, s.id`, [[id]]);
   const u = (await db.query(
@@ -4441,22 +4433,13 @@ router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
          FROM production_units p
         WHERE p.product_id IN (SELECT product_id FROM kut)
         GROUP BY 1),
-     ortacha AS (
-       SELECT place_id, material_id,
-              SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-              / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-                AS price
-         FROM v_material_flow WHERE kind = 'warehouse'
-        GROUP BY place_id, material_id),
      sarf AS (
        SELECT lower(u2.conveyor_no) AS k, COUNT(*)::int AS qator,
               SUM(mv.qty * o.price) AS summa,
               COUNT(*) FILTER (WHERE o.price IS NULL)::int AS narxsiz
          FROM material_moves mv
          JOIN production_units u2 ON u2.id = mv.to_id
-         LEFT JOIN ortacha o ON o.place_id = mv.from_id
-                            AND o.material_id = mv.material_id
-                            AND mv.from_kind = 'warehouse'
+         LEFT JOIN material_fakt o ON o.move_id = mv.id
         WHERE mv.to_kind = 'unit' AND mv.status = 'ok'
           AND lower(u2.conveyor_no) IN (SELECT k FROM raqam)
         GROUP BY 1),
@@ -4469,8 +4452,7 @@ router.get('/mat-check', need(MAT_HUQUQ), wrap(async (req, res) => {
        SELECT s.bolak_id, COUNT(*)::int AS qator, SUM(s.ulush * o.price) AS summa,
               COUNT(*) FILTER (WHERE o.price IS NULL)::int AS narxsiz
          FROM (${BOLAK_SARF.replace('$1::int[]', 'ARRAY(SELECT id FROM kut)')}) s
-         LEFT JOIN ortacha o ON o.place_id = s.from_id AND o.material_id = s.material_id
-                            AND s.from_kind = 'warehouse'
+         LEFT JOIN material_fakt o ON o.move_id = s.id
         WHERE ${hammasi ? 'false' : 'true'}
         GROUP BY 1)
      SELECT u.id, u.conveyor_no, u.zqty AS qty, u.product_id, u.joy,

@@ -671,6 +671,166 @@ ALTER TABLE material_moves DROP CONSTRAINT IF EXISTS material_moves_rate_check;
 ALTER TABLE material_moves ADD CONSTRAINT material_moves_rate_check
   CHECK (price IS NULL OR ccy <> 'UZS' OR rate IS NOT NULL);
 
+
+-- ═══════════════════════════════════════ FAKT NARX (PARTIYA BO'YICHA)
+--
+--  ★ TANNARX — O'RTACHA EMAS, HAQIQIY KIRIM NARXI (zavod qarori,
+--  2026-12). Bitta material har xil narxda keladi; o'rtacha narx butun
+--  tarixni aralashtirar va ERTANGI kirim KECHAGI konver tannarxini
+--  o'zgartirardi. Endi har chiqim o'zi olgan partiyaning narxida:
+--  AVVAL KELGANI AVVAL SARFLANADI (FIFO), ombor bo'yicha.
+--
+--    · ombordan omborga ko'chganda narx partiya bilan BIRGA ketadi;
+--    · bir kunda: kirim → ko'chirish → sarf (kirim hujjati ko'pincha
+--      o'sha kuni kechroq yoziladi);
+--    · sarf kirimdan OLDINGI sana bilan yozilgan bo'lsa — uni yopgan
+--      keyingi kirimning narxi;
+--    · narxsiz kirim (sanoqda ortiqcha chiqqan) — oldingi ma'lum narx,
+--      u ham yo'q bo'lsa birinchi narxli kirim. Hech qachon narxi
+--      yozilmagan material NULL qoladi: nol «bepul» degani bo'lardi.
+--
+--  Narx alohida jadvalda, harakat qatorida emas: qayta hisob hujjat
+--  qatorini qulflamaydi va `price` (hujjatdagi raqam) buzilmaydi.
+--  Hisob tranzaksiya OXIRIDA (deferred) bitta marta yuradi. Algoritm
+--  o'zgarsa pastdagi `material_fakt` ni bo'shatish kerak — migratsiya
+--  to'ldiradi.
+CREATE TABLE IF NOT EXISTS material_fakt (
+  move_id     INT PRIMARY KEY,
+  material_id INT NOT NULL,
+  price       NUMERIC(20,8)
+);
+CREATE INDEX IF NOT EXISTS material_fakt_mat_idx ON material_fakt (material_id);
+
+CREATE OR REPLACE FUNCTION fakt_hisobla(mat INT) RETURNS VOID LANGUAGE plpgsql AS $$
+DECLARE
+  ids INT[]; fw INT[]; tw INT[]; q NUMERIC[]; p NUMERIC[]; wh INT[];
+  n INT; nw INT; i INT; j INT; k INT; t NUMERIC; need NUMERIC; bosh NUMERIC; oxir NUMERIC;
+  lp NUMERIC[]; rest NUMERIC[]; short NUMERIC[]; som NUMERIC[]; pr NUMERIC[];
+  prev NUMERIC[]; hin INT[]; hout INT[]; qarz NUMERIC[]; lastp NUMERIC[]; ozgardi BOOLEAN;
+BEGIN
+  SELECT array_agg(x.id ORDER BY x.o), array_agg(x.f ORDER BY x.o), array_agg(x.t ORDER BY x.o),
+         array_agg(x.qty ORDER BY x.o), array_agg(x.price_usd ORDER BY x.o),
+         (array_agg(x.price_usd ORDER BY (x.f IS NOT NULL), x.o)
+            FILTER (WHERE x.price_usd IS NOT NULL AND x.t IS NOT NULL))[1]
+    INTO ids, fw, tw, q, p, bosh
+    FROM (SELECT m.id, m.qty, m.price_usd,
+                 CASE WHEN m.from_kind = 'warehouse' THEN m.from_id END AS f,
+                 CASE WHEN m.to_kind   = 'warehouse' THEN m.to_id   END AS t,
+                 ROW_NUMBER() OVER (ORDER BY m.moved_on,
+                   CASE WHEN m.from_kind = 'opening' THEN 0
+                        WHEN m.from_kind <> 'warehouse' THEN 1
+                        WHEN m.to_kind = 'warehouse' THEN 2 ELSE 3 END, m.id) AS o
+            FROM material_moves m
+           WHERE m.material_id = mat AND m.status = 'ok'
+             AND 'warehouse' IN (m.from_kind, m.to_kind)) x;
+  n := COALESCE(array_length(ids, 1), 0);
+  IF n = 0 THEN DELETE FROM material_fakt WHERE material_id = mat; RETURN; END IF;
+
+  --  Omborlar 1..nw raqamiga o'tkaziladi — massivda tez topilsin.
+  SELECT array_agg(DISTINCT w) INTO wh FROM unnest(fw || tw) w WHERE w IS NOT NULL;
+  nw := array_length(wh, 1);
+  FOR i IN 1..n LOOP
+    fw[i] := array_position(wh, fw[i]); tw[i] := array_position(wh, tw[i]);
+  END LOOP;
+
+  --  Bir necha yurish faqat ko'chirish minusdan chiqqanda kerak: uning
+  --  narxi keyingi kirimda aniqlanadi va narigi omborga ham o'tadi.
+  FOR yurish IN 1..5 LOOP
+    rest := array_fill(0::numeric, ARRAY[n]); short := rest; som := rest;
+    lp := array_fill(NULL::numeric, ARRAY[n]); pr := lp;
+    hin := array_fill(1, ARRAY[nw]); hout := hin;
+    qarz := array_fill(0::numeric, ARRAY[nw]);
+    lastp := array_fill(NULL::numeric, ARRAY[nw]); oxir := NULL;
+    FOR i IN 1..n LOOP
+      k := fw[i];
+      IF k IS NOT NULL THEN
+        need := q[i]; j := hin[k];
+        WHILE need > 0 AND j < i LOOP
+          IF tw[j] = k AND rest[j] > 0 THEN
+            t := LEAST(need, rest[j]);
+            som[i] := som[i] + t * lp[j]; rest[j] := rest[j] - t; need := need - t;
+          END IF;
+          EXIT WHEN need = 0 AND tw[j] = k AND rest[j] > 0;
+          j := j + 1;
+        END LOOP;
+        hin[k] := j;
+        short[i] := need; qarz[k] := qarz[k] + need;
+        pr[i] := (som[i] + need * COALESCE(lastp[k], oxir, bosh)) / q[i];
+      END IF;
+      k := tw[i];
+      IF k IS NOT NULL THEN
+        lp[i] := COALESCE(CASE WHEN fw[i] IS NULL THEN p[i] ELSE COALESCE(prev[i], pr[i]) END,
+                          lastp[k], oxir, bosh);
+        lastp[k] := lp[i]; oxir := lp[i]; rest[i] := q[i];
+        j := hout[k];
+        WHILE qarz[k] > 0 AND rest[i] > 0 AND j < i LOOP
+          IF fw[j] = k AND short[j] > 0 THEN
+            t := LEAST(rest[i], short[j]);
+            som[j] := som[j] + t * lp[i]; short[j] := short[j] - t;
+            rest[i] := rest[i] - t; qarz[k] := qarz[k] - t;
+          END IF;
+          EXIT WHEN fw[j] = k AND short[j] > 0;
+          j := j + 1;
+        END LOOP;
+        hout[k] := j;
+      END IF;
+    END LOOP;
+    ozgardi := false;
+    FOR i IN 1..n LOOP
+      IF fw[i] IS NULL THEN pr[i] := lp[i];
+      ELSE
+        pr[i] := (som[i] + short[i] * COALESCE(lastp[fw[i]], oxir, bosh)) / q[i];
+        ozgardi := ozgardi OR (tw[i] IS NOT NULL AND ABS(pr[i] - lp[i]) > 0.000001);
+      END IF;
+    END LOOP;
+    EXIT WHEN NOT ozgardi;
+    prev := pr;
+  END LOOP;
+
+  INSERT INTO material_fakt AS f (move_id, material_id, price)
+  SELECT a, mat, b FROM unnest(ids, pr) AS u(a, b)
+  ON CONFLICT (move_id) DO UPDATE SET price = EXCLUDED.price, material_id = EXCLUDED.material_id
+   WHERE (f.price, f.material_id) IS DISTINCT FROM (ROUND(EXCLUDED.price, 8), EXCLUDED.material_id);
+  DELETE FROM material_fakt WHERE material_id = mat AND move_id <> ALL(ids);
+END $$;
+
+--  Bitta tranzaksiyada bitta material BIR MARTA hisoblanadi (yigirma
+--  qatorli hujjat yigirma marta emas) — belgi tranzaksiya ichida. Qulf
+--  BITTA: ikki kishi ikki materialni teskari tartibda yozsa ham
+--  bir-birini kutib qolmaydi.
+CREATE OR REPLACE FUNCTION fakt_trigger() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE m INT; bor TEXT;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF (OLD.material_id, OLD.qty, OLD.status, OLD.moved_on, OLD.from_kind, OLD.to_kind, OLD.price_usd)
+       IS NOT DISTINCT FROM
+       (NEW.material_id, NEW.qty, NEW.status, NEW.moved_on, NEW.from_kind, NEW.to_kind, NEW.price_usd)
+       AND (OLD.from_kind <> 'warehouse' OR OLD.from_id IS NOT DISTINCT FROM NEW.from_id)
+       AND (OLD.to_kind   <> 'warehouse' OR OLD.to_id   IS NOT DISTINCT FROM NEW.to_id) THEN
+      RETURN NULL; END IF;
+  END IF;
+  FOREACH m IN ARRAY CASE TG_OP WHEN 'INSERT' THEN ARRAY[NEW.material_id]
+                                WHEN 'DELETE' THEN ARRAY[OLD.material_id]
+                                ELSE ARRAY[OLD.material_id, NEW.material_id] END LOOP
+    bor := COALESCE(current_setting('erp.fakt', true), '');
+    IF position(',' || m || ',' IN bor) = 0 THEN
+      PERFORM pg_advisory_xact_lock(20261221);
+      PERFORM fakt_hisobla(m);
+      PERFORM set_config('erp.fakt', bor || ',' || m || ',', true);
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS fakt_narx ON material_moves;
+CREATE CONSTRAINT TRIGGER fakt_narx AFTER INSERT OR UPDATE OR DELETE ON material_moves
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fakt_trigger();
+
+--  Hali hisoblanmagani (birinchi ishga tushish).
+SELECT fakt_hisobla(x.material_id) FROM (
+  SELECT DISTINCT m.material_id FROM material_moves m
+   WHERE m.status = 'ok' AND 'warehouse' IN (m.from_kind, m.to_kind)
+     AND NOT EXISTS (SELECT 1 FROM material_fakt f WHERE f.move_id = m.id)) x;
+
 --  View'lar narxni ham olib yuradi, shuning uchun ikkalasi ham
 --  DROP+CREATE: `CREATE OR REPLACE` ustunni faqat oxiriga qo'sha
 --  oladi va `v_material_stock` o'rtasiga `price` qo'yilmoqda
@@ -682,42 +842,33 @@ SELECT m.id, m.material_id, m.moved_on, m.note, m.worker_id,
        m.doc_id, m.doc_kind,
        m.from_kind AS kind, m.from_id AS place_id, -m.qty AS qty,
        m.to_kind   AS other_kind, m.to_id   AS other_id, m.created_at,
-       m.ccy, m.rate, m.price, m.price_usd
-  FROM material_moves m WHERE m.status = 'ok'
+       m.ccy, m.rate, m.price, m.price_usd,
+       --  Haqiqiy narx (yuqorida, «FAKT NARX»)
+       COALESCE(k.price, m.price_usd) AS fakt
+  FROM material_moves m LEFT JOIN material_fakt k ON k.move_id = m.id WHERE m.status = 'ok'
 UNION ALL
 SELECT m.id, m.material_id, m.moved_on, m.note, m.worker_id,
        m.doc_id, m.doc_kind,
        m.to_kind, m.to_id, m.qty,
        m.from_kind, m.from_id, m.created_at,
-       m.ccy, m.rate, m.price, m.price_usd
-  FROM material_moves m WHERE m.status = 'ok';
+       m.ccy, m.rate, m.price, m.price_usd,
+       --  Haqiqiy narx (yuqorida, «FAKT NARX»)
+       COALESCE(k.price, m.price_usd) AS fakt
+  FROM material_moves m LEFT JOIN material_fakt k ON k.move_id = m.id WHERE m.status = 'ok';
 
 --  Ombor qoldig'i: FAQAT ombor tomoni. Ta'minotchi, buyurtma va
 --  konver tomonlari bu yerda sanalmaydi — ular omborda turgan narsa
 --  emas, undan chiqib ketgani.
 --
---  ★ NARX — O'RTACHA KIRIM NARXI: `SUM(qty × narx) / SUM(qty)`, faqat
---  KIRGAN qatorlar bo'yicha (`qty > 0`). Oxirgi kirimning narxini
---  olish yo'l emas edi: omborda ikki xil narxda kelgan bitta material
---  turadi va oxirgisi butun qoldiqning bahosini o'zgartirib yuborardi.
---
---  Narxi yozilmagan kirim o'rtachaga UMUMAN qo'shilmaydi — na surat,
---  na maxraj. Nol deb hisoblansa o'rtacha narx jimgina pasayib
---  borardi va omborning qiymati haqiqatdan uzilib ketardi;
---  `amount` esa BOR narxga tayanadi, ya'ni u yuqori chegara —
---  sahifa buni o'zi yozib turadi (tayyor mahsulotdagi tannarx
---  bilan bir xil idiom).
+--  ★ QIYMAT — JAVONDA TURGAN PARTIYALARNIKI: kirgani minus chiqqani,
+--  har qator o'z haqiqiy narxida (yuqorida, «FAKT NARX»). `price` —
+--  shu qoldiqning bitta birligiga to'g'ri kelgani.
 CREATE VIEW v_material_stock AS
 SELECT f.place_id AS warehouse_id, w.code AS warehouse_code, w.name AS warehouse,
        w.shop_id, f.material_id, mt.name AS material, mt.uom, mt.category,
        SUM(f.qty)::NUMERIC(14,3) AS qty,
-       (SUM(f.qty * f.price_usd) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL)
-        / NULLIF(SUM(f.qty) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL), 0)
-       )::NUMERIC(16,4) AS price,
-       (SUM(f.qty) * (
-          SUM(f.qty * f.price_usd) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL)
-          / NULLIF(SUM(f.qty) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL), 0))
-       )::NUMERIC(16,2) AS amount
+       (SUM(f.qty * f.fakt) / NULLIF(SUM(f.qty), 0))::NUMERIC(16,4) AS price,
+       SUM(f.qty * f.fakt)::NUMERIC(16,2) AS amount
   FROM v_material_flow f
   JOIN warehouses w  ON w.id  = f.place_id
   JOIN materials  mt ON mt.id = f.material_id
@@ -1678,19 +1829,10 @@ WITH chegara AS (
                         WHERE key = 'normativ_chegara'), 90) / 100 AS k,
              COALESCE((SELECT NULLIF(val, '')::date FROM app_settings
                         WHERE key = 'normativ_oxiri'), 'infinity'::date) AS oxiri),
-    ortacha AS (
-      SELECT place_id, material_id,
-             SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-             / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-               AS price
-        FROM v_material_flow WHERE kind = 'warehouse'
-       GROUP BY place_id, material_id),
     narxli AS (
-      SELECT mv.*, mv.qty * COALESCE(mv.price_usd, o.price) AS summa
+      SELECT mv.*, mv.qty * COALESCE(k.price, mv.price_usd) AS summa
         FROM material_moves mv
-        LEFT JOIN ortacha o ON o.place_id = mv.from_id
-                           AND o.material_id = mv.material_id
-                           AND mv.from_kind = 'warehouse'
+        LEFT JOIN material_fakt k ON k.move_id = mv.id
        WHERE mv.status = 'ok' AND mv.to_kind IN ('unit', 'order', 'cogs')),
     raqam AS (
       SELECT u.conveyor_no, SUM(n.summa) AS summa

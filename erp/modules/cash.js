@@ -1798,20 +1798,13 @@ SELECT d.on_date, fg.som AS fg, wip.som AS wip, fg.narxsiz AS fg_narxsiz,
      WHERE u.status <> 'cancelled' AND u.started_on <= d.on_date
        AND (u.fg_on IS NULL OR u.fg_on > d.on_date)) wip
   --  ★ XOM ASHYO: o'sha kunda omborlarda (zavod va tsex omborlari)
-  --  turgan material × o'sha kungacha bo'lgan O'RTACHA kirim narxi —
-  --  v_material_stock bilan AYNAN bir xil formula, faqat sanaga
-  --  qisilgan (ombor qoldig'idagi «oraliq oxiriga» bilan bir xil
-  --  idiom). Narxsiz kirim o'rtachaga qo'shilmaydi; minus qoldiq
-  --  minus bo'lib qoladi — u xato belgisi, nolga qisilmaydi.
+  --  turgan partiyalar o'z haqiqiy kirim narxida — v_material_stock
+  --  bilan bir xil, faqat sanaga qisilgan (sql/materials.sql, «FAKT
+  --  NARX»). Minus qoldiq minus bo'lib qoladi — u xato belgisi.
   CROSS JOIN LATERAL (
-    SELECT COALESCE(SUM(x.qty * x.narx), 0)::numeric(16,2) AS som
-      FROM (SELECT SUM(f.qty) AS qty,
-                   SUM(f.qty * f.price_usd) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL)
-                   / NULLIF(SUM(f.qty) FILTER (WHERE f.qty > 0 AND f.price_usd IS NOT NULL), 0) AS narx
-              FROM v_material_flow f
-             WHERE f.kind = 'warehouse' AND f.moved_on <= d.on_date
-             GROUP BY f.place_id, f.material_id) x
-     WHERE x.narx IS NOT NULL) xom
+    SELECT COALESCE(SUM(f.qty * f.fakt), 0)::numeric(16,2) AS som
+      FROM v_material_flow f
+     WHERE f.kind = 'warehouse' AND f.moved_on <= d.on_date) xom
   --  KASSA VA BANK: boshlang'ich qoldiq (sanasi kelgan bo'lsa) va
   --  o'sha kungacha bo'lgan harakat.
   CROSS JOIN LATERAL (

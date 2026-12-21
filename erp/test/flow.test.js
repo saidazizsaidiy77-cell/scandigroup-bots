@@ -12374,10 +12374,10 @@ test('tsex omborida narx: ko\'chirishda qator bilan ketadi', async () => {
   assert.equal((await xom('POST', '/api/materials/receipts', {
     supplier_id: tam, warehouse_id: zavod,
     items: [{ material_id: m.id, qty: 70, price: 40 }] })).status, 200);
-  //  O'rtacha KIRGAN dona bo'yicha, qoldiq bo'yicha emas: chiqib
-  //  ketgani o'rtachaga ham, maxrajga ham qo'shilmaydi.
-  //  (100 \u00d7 20 + 70 \u00d7 40) / 170 = 28,2353 $
-  assert.equal(Number((await qator(zavod)).price), 28.2353);
+  //  Javonda HAQIQATAN turgani: 70 ta eski 20 $ dan + 70 ta yangi 40 $
+  //  dan = 4200 $, bittasi 30 $ (izoh: sql/materials.sql, FAKT NARX).
+  assert.equal(Number((await qator(zavod)).price), 30);
+  assert.equal(Number((await qator(zavod)).amount), 4200);
   assert.equal(Number((await qator(tsexWh)).price), 20,
     'tsexdagi eski narx qayta baholanmaydi');
 
@@ -16040,6 +16040,57 @@ test('eski sana: ombor hujjatini orqa sana bilan faqat administrator yozadi', as
   } finally {
     process.env.ERP_ESKI_SANA_OCHIQ = '1';
   }
+});
+
+test('fakt narx: chiqim o\'zi olgan partiyaning narxida', async () => {
+  const { db } = require('../db');
+  const m = (await H.id(`INSERT INTO materials (name, uom, category)
+    VALUES ('Fakt narx sinovi', 'dona', 'FURN') RETURNING id`)).id;
+  const [A, B] = (await db.query(`SELECT id FROM warehouses WHERE code IN ('XOM', 'TSEX-KOR-ARRA')
+    ORDER BY code DESC`)).rows.map((r) => r.id);
+  const mv = (kun, qty, f, t, narx = null) => db.query(
+    `INSERT INTO material_moves (material_id, qty, from_kind, from_id, to_kind, to_id, moved_on, ccy, price)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::numeric IS NULL THEN NULL ELSE 'USD' END,$8) RETURNING id`,
+    [m, qty, typeof f === 'number' ? 'warehouse' : f, typeof f === 'number' ? f : null,
+     typeof t === 'number' ? 'warehouse' : t, typeof t === 'number' ? t : null, kun, narx])
+    .then((r) => r.rows[0].id);
+  const narx = async (id) => Number((await H.id(`SELECT price FROM material_fakt WHERE move_id = $1`, [id])).price);
+  const D = '2026-05-';
+
+  await mv(D + '01', 10, 'opening', A, 5);
+  await mv(D + '03', 10, 'supplier', A, 8);
+  const s1 = await mv(D + '04', 6, A, 'writeoff');
+  const s2 = await mv(D + '05', 8, A, 'writeoff');      // 4 ta 5 $ + 4 ta 8 $
+  assert.equal(await narx(s1), 5, 'avval kelgani avval');
+  assert.equal(await narx(s2), 6.5, 'ikki partiyadan');
+
+  //  Ertangi qimmat kirim kechagi sarfni o'zgartirmaydi
+  const qim = await mv(D + '06', 10, 'supplier', A, 100);
+  assert.equal(await narx(s1), 5); assert.equal(await narx(s2), 6.5);
+
+  //  Ko'chirish: narx partiya bilan ketadi (qatorga yozilgan narx emas)
+  const k = await mv(D + '07', 8, A, B, 1);             // 6 ta 8 $ + 2 ta 100 $
+  const s3 = await mv(D + '08', 8, B, 'writeoff');
+  assert.equal(await narx(k), 31); assert.equal(await narx(s3), 31);
+
+  //  Ombor qiymati — javonda qolgani: 8 ta 100 $ dan
+  const qoldi = () => H.id(`SELECT qty::float, price::float, amount::float FROM v_material_stock
+                             WHERE material_id = $1 AND warehouse_id = $2`, [m, A]);
+  assert.deepEqual({ ...(await qoldi()) }, { qty: 8, price: 100, amount: 800 });
+
+  //  Kirimdan oldin yozilgan sarf — uni yopgan kirimning narxida
+  const s4 = await mv(D + '09', 10, A, 'writeoff');     // 8 ta 100 $ + 2 ta yetmadi
+  assert.equal(await narx(s4), 100);
+  await mv(D + '10', 5, 'supplier', A, 50);
+  assert.equal(await narx(s4), 90, '(8 × 100 + 2 × 50) / 10');
+  assert.deepEqual({ ...(await qoldi()) }, { qty: 3, price: 50, amount: 150 });
+
+  //  Kirim narxi to'g'rilansa yoki bekor bo'lsa — sarf ham qayta hisoblanadi
+  await db.query(`UPDATE material_moves SET price = 10 WHERE id = $1`, [qim]);
+  assert.equal(await narx(s3), 8.5, '(6 × 8 + 2 × 10) / 8');
+  await db.query(`UPDATE material_moves SET status = 'cancelled' WHERE id = $1`, [s1]);
+  assert.equal(await narx(s2), 5);
+  assert.equal(Number((await H.id(`SELECT COUNT(*) AS n FROM material_fakt WHERE move_id = $1`, [s1])).n), 0);
 });
 
 test('oy yopildi: eski sana qulflanadi, hisobot raqami qotadi', async () => {

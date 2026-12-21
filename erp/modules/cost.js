@@ -19,10 +19,8 @@
 //  SARFLANGAN donaga emas, CHIQQAN (bekor qilinmagan) donaga
 //  bo'linadi — brakning puli qolganlarning ustiga tushadi.
 //
-//  Narx — material olingan omborning O'RTACHA kirim narxi
-//  (`v_material_stock` formulasi); harakat qatorida narx qotgan
-//  bo'lsa (`price_usd`) o'sha ustun. Oy yopilmaguncha o'rtacha
-//  yangi kirim bilan siljiydi — qotishi oy yopishning ishi.
+//  Narx — sarf olingan PARTIYANING haqiqiy kirim narxi, o'rtacha emas
+//  (izoh: sql/materials.sql, «FAKT NARX»).
 // ============================================================================
 const express = require('express');
 const { db, wrap } = require('../db');
@@ -55,24 +53,15 @@ const MAHSULOT_TSEXI = `COALESCE(g.owner_shop_id,
 //  Material qatorlari — har konver raqami × material. Ikkala yo'l
 //  ham shundan o'qiydi: ro'yxat (jami) va ochilgan qator (tafsilot).
 const SARF = `
-  ortacha AS (
-    SELECT place_id, material_id,
-           SUM(qty * price_usd) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL)
-           / NULLIF(SUM(qty) FILTER (WHERE qty > 0 AND price_usd IS NOT NULL), 0)
-             AS price
-      FROM v_material_flow WHERE kind = 'warehouse'
-     GROUP BY place_id, material_id),
   sarf AS (
     SELECT u.conveyor_no, mv.material_id,
            SUM(mv.qty) AS qty,
-           SUM(mv.qty * COALESCE(mv.price_usd, o.price)) AS summa,
-           COUNT(*) FILTER (WHERE COALESCE(mv.price_usd, o.price) IS NULL)::int
+           SUM(mv.qty * COALESCE(o.price, mv.price_usd)) AS summa,
+           COUNT(*) FILTER (WHERE COALESCE(o.price, mv.price_usd) IS NULL)::int
              AS narxsiz
       FROM material_moves mv
       JOIN production_units u ON u.id = mv.to_id
-      LEFT JOIN ortacha o ON o.place_id = mv.from_id
-                         AND o.material_id = mv.material_id
-                         AND mv.from_kind = 'warehouse'
+      LEFT JOIN material_fakt o ON o.move_id = mv.id
      WHERE mv.to_kind = 'unit' AND mv.status = 'ok'
      GROUP BY u.conveyor_no, mv.material_id),
   --  ★ FURNITURA — yuk xatiga MAHSULOT bo'yicha yoziladi (izoh:
@@ -82,11 +71,10 @@ const SARF = `
   fmv AS (
     SELECT o.order_no, mv.product_id, mv.material_id,
            SUM(mv.qty) AS qty,
-           SUM(mv.qty * COALESCE(mv.price_usd, a.price)) AS summa
+           SUM(mv.qty * COALESCE(a.price, mv.price_usd)) AS summa
       FROM material_moves mv
       JOIN orders o ON o.id = mv.to_id AND o.status = 'shipped'
-      LEFT JOIN ortacha a ON a.place_id = mv.from_id
-                         AND a.material_id = mv.material_id
+      LEFT JOIN material_fakt a ON a.move_id = mv.id
      WHERE mv.to_kind = 'order' AND mv.status = 'ok'
      GROUP BY 1, 2, 3),
   fsoni AS (
