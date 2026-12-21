@@ -1849,7 +1849,7 @@ router.get('/working-capital', need(...READ), wrap(async (req, res) => {
  * ========================================================================== */
 async function kassaXabari(client) {
   const c = client || db;
-  const [oqim, kassa, qolda] = await Promise.all([
+  const [oqim, kassa, qolda, chiqim] = await Promise.all([
     c.query(
       `SELECT COALESCE(SUM(f.amount_usd) FILTER (WHERE f.amount_usd > 0), 0)
                 AS kirim,
@@ -1861,12 +1861,44 @@ async function kassaXabari(client) {
               WHERE is_active ORDER BY sort, name`),
     c.query(`SELECT COALESCE(SUM(total_usd), 0)::numeric AS usd
                FROM v_worker_cash`),
+    //  ★ CHIQIM TURKUM BO'YICHA (zavod qarori, 2026-12): ta'sischi
+    //  «kecha pul nimaga ketdi» degan savolga xabarning o'zidan javob
+    //  oladi. AYNAN yuqoridagi `chiqim` ning yoyilmasi — o'sha view,
+    //  o'sha shart — shuning uchun qatorlar yig'indisi unga teng.
+    //  Harajat bo'lmagan chiqim (xodim qo'liga, kassalar aro) ham
+    //  o'z nomi bilan turadi, aks holda jami chiqmasdi.
+    c.query(
+      `SELECT CASE f.other_kind
+                WHEN 'worker'   THEN 'Xodim qo''liga pul (podotchyot)'
+                WHEN 'account'  THEN 'Kassalar aro va valyuta almashish'
+                WHEN 'customer' THEN 'Mijozga qaytarildi'
+                ELSE COALESCE(g.name, 'Moddasi yozilmagan') END AS turkum,
+              CASE WHEN f.other_kind IN ('expense', 'supplier')
+                   THEN i.name END AS modda,
+              -SUM(f.amount_usd) AS summa
+         FROM v_cash_flow f
+         LEFT JOIN expense_items i ON i.id = f.expense_item_id
+         LEFT JOIN expense_groups g ON g.code = COALESCE(i.group_code,
+                CASE WHEN f.other_kind = 'supplier' THEN 'TAMIN' END)
+        WHERE f.side_kind = 'account' AND f.op_date = CURRENT_DATE - 1
+          AND f.amount_usd < 0
+        GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2`),
   ]);
+  const turkumlar = new Map();
+  for (const r of chiqim.rows) {
+    const t = turkumlar.get(r.turkum)
+      || turkumlar.set(r.turkum, { summa: 0, ichi: [] }).get(r.turkum);
+    t.summa += Number(r.summa);
+    if (r.modda) t.ichi.push(`   • ${r.modda} — ${notify.pul(r.summa)} $`);
+  }
   const x = oqim.rows[0];
   const jami = kassa.rows.reduce((n, r) => n + Number(r.total_usd || 0), 0);
   const matn = [
     `Kecha kassaga kirdi: ${notify.pul(x.kirim)} $`,
     `Kecha kassadan chiqdi: ${notify.pul(x.chiqim)} $`,
+    ...(turkumlar.size ? ['', 'Chiqim turkumlari:'] : []),
+    ...[...turkumlar].sort((a, b) => b[1].summa - a[1].summa)
+      .flatMap(([nom, t]) => [`${nom} — ${notify.pul(t.summa)} $`, ...t.ichi]),
     '',
     'Qoldiq:',
     ...kassa.rows.map((r) => `${r.name} — ${notify.pul(r.total_usd)} $`),
