@@ -79,7 +79,8 @@ if (SEKIN_SQL > 0) {
 // nosozlik xodimning kiritish xatolari orasida ko'rinmay qoladi.
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => {
-    const status = e.status || 500;
+    //  OYYOP — yopilgan oy qulfi (sql/oy-qulf.sql): nosozlik emas
+    const status = e.status || (e.code === 'OYYOP' ? 400 : 500);
     if (status >= 500) console.error(e);
     res.status(status).json({ error: e.message });
   });

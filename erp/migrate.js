@@ -11,6 +11,7 @@ const pin = require('./pin');
 const FILES = [
   'core.sql',            // xodim, rol, huquq, sessiya, audit, bildirishnoma
   'core-seed.sql',       // huquqlar va rollar
+  'oy-yopish.sql',       // yopilgan oylar va hisobot suratlari (view'lar o'qiydi)
   'production.sql',      // ishlab chiqarish jadvallari va view'lari
   'production-seed.sql', // tsexlar, bo'limlar, marshrutlar
   'catalog-groups.sql',  // mahsulot guruhlari: penal, kamod, sp, stol, stul
@@ -43,17 +44,27 @@ const FILES = [
   //  shart emas, lekin yangi modul oldingilarni qimirlatmasin.
   'tasks.sql',                 // vazifalar: mavzu, izoh, ijrochi, muddat
   'ai.sql',                    // tahlilchi AI: kimga ochiq va savollar jurnali
+  'oy-qulf.sql',               // yopilgan oy qulfi — hamma jadvaldan keyin
 ];
 
 // server.js ham shu funksiyani chaqiradi (ERP_AUTO_MIGRATE=1 bo'lsa),
 // shuning uchun quiet rejimi bor.
 async function migrate({ quiet = false } = {}) {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL kiritilmagan');
-  for (const f of FILES) {
-    const sql = fs.readFileSync(path.join(__dirname, 'sql', f), 'utf8');
-    if (!quiet) process.stdout.write(`  ${f.padEnd(22)}`);
-    await db.query(sql);
-    if (!quiet) console.log('OK');
+  //  ★ YOPILGAN OY MIGRATSIYANI TO'XTATMAYDI (izoh: sql/oy-qulf.sql):
+  //  belgi faqat SHU ulanishda, tugagach olib tashlanadi.
+  const client = await db.connect();
+  try {
+    await client.query(`SET erp.migratsiya = '1'`);
+    for (const f of FILES) {
+      const sql = fs.readFileSync(path.join(__dirname, 'sql', f), 'utf8');
+      if (!quiet) process.stdout.write(`  ${f.padEnd(22)}`);
+      await client.query(sql);
+      if (!quiet) console.log('OK');
+    }
+  } finally {
+    await client.query(`RESET erp.migratsiya`).catch(() => {});
+    client.release();
   }
   const pins = await hashPins();
   if (!quiet && pins) console.log(`  ${'PIN izlari'.padEnd(22)}${pins} ta ko'chirildi`);

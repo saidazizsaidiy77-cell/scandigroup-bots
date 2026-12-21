@@ -268,6 +268,7 @@ CREATE INDEX IF NOT EXISTS material_moves_doc_idx
 --  `v_cogs_lines` (fayl oxirida) shu view'dan o'qiydi va uni ham,
 --  `v_pl_month` ni ham olib ketadi — ikkalasi pastda qayta quriladi.
 DROP VIEW IF EXISTS v_cogs_lines CASCADE;
+DROP VIEW IF EXISTS v_cogs_live CASCADE;
 DROP VIEW IF EXISTS v_material_stock;
 DROP VIEW IF EXISTS v_material_flow;
 CREATE VIEW v_material_flow AS
@@ -1670,7 +1671,8 @@ ON CONFLICT (key) DO NOTHING;
 INSERT INTO app_settings (key, val) VALUES ('normativ_oxiri', '2026-12-01')
 ON CONFLICT (key) DO NOTHING;
 DROP VIEW IF EXISTS v_cogs_lines CASCADE;
-CREATE VIEW v_cogs_lines AS
+DROP VIEW IF EXISTS v_cogs_live CASCADE;
+CREATE VIEW v_cogs_live AS
 WITH chegara AS (
       SELECT COALESCE((SELECT NULLIF(val, '')::numeric FROM app_settings
                         WHERE key = 'normativ_chegara'), 90) / 100 AS k,
@@ -1799,6 +1801,14 @@ SELECT date_trunc('month', n.moved_on)::date, NULL, NULL, NULL,
   LEFT JOIN warehouses w ON w.id = n.from_id
  WHERE n.to_kind = 'cogs';
 
+--  ★ YOPILGAN OY — SURATDAN (izoh: sql/oy-yopish.sql). Hamma o'qiydigan
+--  joy shu nomdan o'qiydi, ya'ni muzlagan oyni alohida bilishi shart emas.
+CREATE VIEW v_cogs_lines AS
+SELECT pl_month, product_id, conveyor_no, qty, amount, manba, sarf_narx FROM cogs_yopiq
+UNION ALL
+SELECT l.pl_month, l.product_id, l.conveyor_no, l.qty, l.amount, l.manba, l.sarf_narx
+  FROM v_cogs_live l WHERE NOT oy_yopiq(l.pl_month);
+
 --  Ishbay — ish bajarilgan oy va tsexning maosh moddasi bo'yicha
 --  (foyda-zarar va uning katagi ro'yxati shu bitta joydan o'qiydi).
 DROP VIEW IF EXISTS v_ishbay_maosh CASCADE;
@@ -1812,7 +1822,8 @@ SELECT date_trunc('month', pw.work_date)::date AS pl_month,
                                   WHERE key = 'normativ_oxiri'), 'infinity'::date)
  GROUP BY 1, 2;
 DROP VIEW IF EXISTS v_pl_month CASCADE;
-CREATE VIEW v_pl_month AS
+DROP VIEW IF EXISTS v_pl_live CASCADE;
+CREATE VIEW v_pl_live AS
 SELECT date_trunc('month', x.on_date)::date AS pl_month,
        'income'::text AS kind,
        'SOTUV'::text  AS group_code,
@@ -1924,3 +1935,11 @@ SELECT t.pl_month, 'cogs', 'TANNARX', 'Tannarx', -1, NULL::int,
   LEFT JOIN sales_categories sc ON sc.code = g.sales_category
  WHERE t.amount IS NOT NULL
  GROUP BY 1, 7, 10;
+
+CREATE VIEW v_pl_month AS
+SELECT pl_month, kind, group_code, group_name, group_sort, item_id, item_name,
+       amount_usd, ops, item_sort FROM pl_yopiq
+UNION ALL
+SELECT l.pl_month, l.kind, l.group_code, l.group_name, l.group_sort, l.item_id, l.item_name,
+       l.amount_usd, l.ops, l.item_sort
+  FROM v_pl_live l WHERE NOT oy_yopiq(l.pl_month);

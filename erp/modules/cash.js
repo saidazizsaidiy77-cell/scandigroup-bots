@@ -22,7 +22,8 @@
 //  Tekshiruv SERVERDA: tugmani yashirish himoya emas.
 // ============================================================================
 const express = require('express');
-const { db, wrap, audit, kalit } = require('../db');
+const { db, wrap, audit, kalit, isAdmin } = require('../db');
+const bad = (m) => Object.assign(new Error(m), { status: 400 });
 //  Tsex doirasi — ishlab chiqarishniki bilan BITTA joyda (`scopeOf`,
 //  modules/units.js). Ombor qoldig'i ham o'shani o'qiydi: doira ikki
 //  joyda yozilsa bir kun bir-biridan ajralib ketardi.
@@ -1570,7 +1571,92 @@ router.get('/pl', need(...READ), wrap(async (req, res) => {
        FROM v_cogs_lines
       WHERE pl_month >= $1 AND pl_month <= $2
       GROUP BY 1, 2 ORDER BY 1, 2`, [from, to]);
-  res.json({ from: from.slice(0, 7), to: to.slice(0, 7), rows, manba });
+  const { rows: yop } = await db.query(
+    `SELECT to_char(c.month, 'YYYY-MM') AS oy, c.closed_at, w.name AS kim
+       FROM closed_months c LEFT JOIN workers w ON w.id = c.closed_by
+      ORDER BY c.month DESC`);
+  res.json({ from: from.slice(0, 7), to: to.slice(0, 7), rows, manba,
+             yopiq: yop[0] || null, yopiladi: isAdmin(req) });
+}));
+
+// ═══════════════════════════════════════════════ OY YOPILDI
+//
+//  ★ BITTA TUGMA (zavod qarori, 2026-12; izoh: sql/oy-yopish.sql).
+//  Yopilganda hisobot SURATGA olinadi va o'sha oygacha hamma sana
+//  QULFLANADI. Faqat administrator. Faqat TUGAGAN oy: ochiq oyning
+//  yarmini qulflash bugungi ishni to'xtatardi.
+router.post('/oy/yop', need(...READ), wrap(async (req, res) => {
+  if (!isAdmin(req)) return res.status(403).json({ error: 'Oyni faqat administrator yopadi' });
+  const oy = oyQ(req.body.oy, null);
+  if (!oy) return res.status(400).json({ error: 'Oy kerak' });
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    //  Surat olinayotganda hech kim yozmasin — surat va qulf bitta payt.
+    await client.query(`LOCK TABLE closed_months, cash_ops, material_moves, production_units,
+                                   piece_work, orders IN SHARE ROW EXCLUSIVE MODE`);
+    const h = (await client.query(
+      `SELECT $1::date >= date_trunc('month', CURRENT_DATE)::date AS tugamagan,
+              ($1::date + INTERVAL '1 month' - INTERVAL '1 day')::date AS oxiri,
+              (SELECT MAX(month) FROM closed_months) AS oldingi`, [oy])).rows[0];
+    if (h.tugamagan) throw bad('Bu oy hali tugamagan');
+    if (h.oldingi && h.oldingi >= oy) throw bad('Bu oy allaqachon yopilgan');
+    //  Qabul qilinmagan pul: yopilgandan keyin uni qabul ham, rad ham
+    //  qilib bo'lmaydi — avval hal qilinadi.
+    const { rows: kut } = await client.query(
+      `SELECT doc_no FROM cash_ops WHERE status = 'pending' AND op_date <= $1
+        ORDER BY op_date, id`, [h.oxiri]);
+    if (kut.length)
+      throw bad(`Qabul qilinmagan pul bor: ${kut.slice(0, 5).map((x) => x.doc_no).join(', ')}`
+        + `${kut.length > 5 ? ` va yana ${kut.length - 5} ta` : ''}. Avval kassada qabul yoki rad qiling.`);
+
+    const bosh = h.oldingi || '1900-01-01';
+    await client.query(
+      `INSERT INTO pl_yopiq SELECT pl_month, kind, group_code, group_name, group_sort, item_id,
+                                   item_name, amount_usd, ops, item_sort
+         FROM v_pl_live WHERE pl_month > $1 AND pl_month <= $2`, [bosh, oy]);
+    await client.query(
+      `INSERT INTO cogs_yopiq SELECT pl_month, product_id, conveyor_no, qty, amount, manba, sarf_narx
+         FROM v_cogs_live WHERE pl_month > $1 AND pl_month <= $2`, [bosh, oy]);
+    //  Kapital: oldingi yopilgan oydan (birinchisida — shu yil boshidan)
+    const kb = (await client.query(
+      `SELECT CASE WHEN $1::date IS NULL THEN date_trunc('year', $2::date)::date
+                   ELSE ($1::date + INTERVAL '1 month')::date END AS d`, [h.oldingi, oy])).rows[0].d;
+    const kapital = { rows: (await client.query(WC_SQL, [kb, h.oxiri])).rows,
+                      turkum: (await client.query(WIP_CAT_SQL, [kb, h.oxiri])).rows };
+    await client.query(
+      `INSERT INTO closed_months (month, closed_by, kapital) VALUES ($1, $2, $3)`,
+      [oy, req.user.id, JSON.stringify(kapital)]);
+    await audit(req, { module: 'cash', action: 'month-close', entity: 'closed_months',
+                       entity_id: oy.slice(0, 7), payload: { oldingi: h.oldingi } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true, oy: oy.slice(0, 7) });
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}));
+
+//  Qayta ochish — faqat OXIRGI yopilgani va SABABI bilan: surat
+//  o'chadi, raqamlar yana jonli hisoblanadi.
+router.post('/oy/och', need(...READ), wrap(async (req, res) => {
+  if (!isAdmin(req)) return res.status(403).json({ error: 'Oyni faqat administrator ochadi' });
+  const sabab = String(req.body.sabab || '').trim();
+  if (!sabab) return res.status(400).json({ error: 'Sababini yozing' });
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`LOCK TABLE closed_months IN SHARE ROW EXCLUSIVE MODE`);
+    const { rows } = await client.query(
+      `SELECT month FROM closed_months ORDER BY month DESC LIMIT 2`);
+    if (!rows[0] || rows[0].month !== oyQ(req.body.oy, null))
+      throw bad('Faqat oxirgi yopilgan oy ochiladi');
+    await client.query(`DELETE FROM closed_months WHERE month = $1`, [rows[0].month]);
+    const bosh = rows[1]?.month || '1900-01-01';
+    await client.query(`DELETE FROM pl_yopiq WHERE pl_month > $1`, [bosh]);
+    await client.query(`DELETE FROM cogs_yopiq WHERE pl_month > $1`, [bosh]);
+    await audit(req, { module: 'cash', action: 'month-reopen', entity: 'closed_months',
+                       entity_id: rows[0].month.slice(0, 7), payload: { sabab } }, client);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }));
 
 // ═══════════════════════════════ HISOBOT KATAGI — QACHON VA KIMGA
@@ -1813,7 +1899,13 @@ router.get('/working-capital', need(...READ), wrap(async (req, res) => {
     db.query(WC_SQL, [a, b]),
     db.query(WIP_CAT_SQL, [a, b]),
   ]);
-  const rows = asos.rows;
+  //  ★ YOPILGAN OY — SURATDAN (izoh: sql/oy-yopish.sql)
+  const { rows: surat } = await db.query(`SELECT kapital FROM closed_months`);
+  const sRows = new Map(surat.flatMap((x) => x.kapital?.rows || []).map((r) => [r.on_date, r]));
+  const sTur = surat.flatMap((x) => x.kapital?.turkum || []);
+  const rows = asos.rows.map((r) => sRows.get(r.on_date) || r);
+  const tur = [...sTur.filter((r) => r.on_date >= a && r.on_date <= b),
+               ...turkum.rows.filter((r) => !sRows.has(r.on_date))];
   const jadval = rows.map((r) => {
     const aktiv = ['fg', 'wip', 'xom', 'kassa', 'qolda', 'mijoz_qarz', 'tamin_avans']
       .reduce((n, k) => n + Number(r[k] || 0), 0);
@@ -1822,7 +1914,7 @@ router.get('/working-capital', need(...READ), wrap(async (req, res) => {
     return { ...r, aktiv: +aktiv.toFixed(2), passiv: +passiv.toFixed(2),
              sof: +(aktiv - passiv).toFixed(2) };
   });
-  res.json({ from: a, to: b, rows: jadval, wip_turkum: turkum.rows });
+  res.json({ from: a, to: b, rows: jadval, wip_turkum: tur });
 }));
 
 /* ============================================================================

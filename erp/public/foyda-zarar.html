@@ -269,7 +269,7 @@ function draw() {
 
   $('body').innerHTML = `<div style="overflow-x:auto"><table data-nosort>
     <thead><tr><th>Ko'rsatkich</th>
-      ${ms.map(m => `<th class="num">${oyNom(m)}</th>`).join('')}
+      ${ms.map(m => `<th class="num">${oyNom(m)}${qulf(m)}</th>`).join('')}
       <th class="num">Jami</th></tr></thead>
     <tbody>
       <!--  ★ «TUSHUM» EMAS, «SAVDO» (zavod qarori, 2026-10): qator
@@ -357,6 +357,37 @@ async function spisaniyega(manba, nom) {
     const r = await App.api('/api/materials/cogs-to-writeoff', { method: 'POST',
       body: JSON.stringify({ manba, from: d.from, to: d.to }) });
     alert(`${r.qatorlar} ta qator o'tkazildi · ${usd(r.jami)} $ foyda-zarardan chiqdi`);
+    load();
+  } catch (e) { alert(e.message); }
+}
+
+//  ★ OY YOPILDI (zavod qarori, 2026-12; izoh: sql/oy-yopish.sql). Tugma
+//  tugagan oyning USTUNIDA: qaysi oy yopilishi savol bo'lmasin.
+function qulf(m) {
+  const y = d.yopiq?.oy;
+  if (y && m <= y) return `<div style="font-size:11px;font-weight:400" class="muted">&#128274; yopilgan${
+    m === y && d.yopiladi ? `<br><button class="ic no-print" style="font-size:11px;padding:2px 8px"
+      onclick="oyOch('${m}')">Qayta ochish</button>` : ''}</div>`;
+  const n = new Date(), joriy = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`;
+  return d.yopiladi && m < joriy ? `<div class="no-print"><button class="ic"
+    style="font-size:11px;padding:2px 8px" onclick="oyYop('${m}')">Oyni yopish</button></div>` : '';
+}
+async function oyYop(m) {
+  if (!confirm(`${oyNom(m)} va undan oldingi HAMMA oy yopilsinmi?\n\n`
+    + "• Hisobot raqamlari shu holicha qotadi.\n"
+    + "• Shu oygacha sana bilan hech narsa yozib, tuzatib yoki bekor qilib bo'lmaydi "
+    + "(kassa, savdo, ombor, xom ashyo, ish haqi).\n"
+    + "• Shu oyning hali yozilmagan oyligi yoki harajati bo'lsa — avval yozing.")) return;
+  try {
+    await App.api('/api/cash/oy/yop', { method: 'POST', body: JSON.stringify({ oy: m }) });
+    await load(); alert(`${oyNom(m)} yopildi`);
+  } catch (e) { alert(e.message); }
+}
+async function oyOch(m) {
+  const sabab = prompt(`${oyNom(m)} qayta ochiladi: raqamlar yana o'zgarishi mumkin.\nSababini yozing:`);
+  if (!sabab?.trim()) return;
+  try {
+    await App.api('/api/cash/oy/och', { method: 'POST', body: JSON.stringify({ oy: m, sabab }) });
     load();
   } catch (e) { alert(e.message); }
 }

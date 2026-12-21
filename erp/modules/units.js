@@ -1662,10 +1662,14 @@ router.post('/requests/:id/approve', need('production.approve'), wrap(async (req
     for (let qi = 0; qi < guruh.length; qi++) {
       const q = guruh[qi];
       const id = q.id;
+      //  So'rov o'tgan oyda yozilib, oy yopilgandan keyin tasdiqlansa —
+      //  konver BUGUN boshlanadi (izoh: sql/oy-qulf.sql).
+      const boshi = (await client.query(`SELECT oy_yopiq($1::date) AS y`,
+        [q.started_on])).rows[0].y ? null : q.started_on;
       const u = await createOne(client, req, {
         product_id: q.product_id, qty: q.qty, color: q.color, fabric: q.fabric,
-        started_on: q.started_on, section_id: q.section_id,
-        entered_section_on: q.started_on, note: q.note,
+        started_on: boshi, section_id: q.section_id,
+        entered_section_on: boshi, note: q.note,
         //  So'ralgan raqam bilan ochiladi. Bo'sh bo'lsa (ustun
         //  qo'shilgunga qadar yozilgan so'rov) tizim o'zi beradi.
         conveyor_no: q.conveyor_no,
