@@ -16042,6 +16042,125 @@ test('eski sana: ombor hujjatini orqa sana bilan faqat administrator yozadi', as
   }
 });
 
+test('oy yopildi: eski sana qulflanadi, hisobot raqami qotadi', async () => {
+  const { db } = require('../db');
+  const n = new Date();
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const OYI = ymd(new Date(n.getFullYear(), n.getMonth() - 1, 1)).slice(0, 7);
+  const eski = OYI + '-10', oxiri = ymd(new Date(n.getFullYear(), n.getMonth(), 0));
+  const bugun = ymd(n), joriy = bugun.slice(0, 7);
+  const modda = (await H.id(`SELECT id FROM expense_items WHERE name = 'Gaz'`)).id;
+  const kassa = (await H.id(`SELECT id FROM cash_accounts ORDER BY id LIMIT 1`)).id;
+  const opYoz = (sana, oy, status = 'ok') => db.query(
+    `INSERT INTO cash_ops (doc_no, op_date, from_kind, from_id, to_kind, to_id, currency,
+                           amount, rate, expense_item_id, pl_month, status)
+     VALUES ('SINOV-OY-' || nextval('cash_ops_id_seq'), $1, 'account', $2, 'expense', $3, 'USD',
+             10, 1, $3, $4, $5) RETURNING id`, [sana, kassa, modda, oy + '-01', status])
+    .then((r) => r.rows[0].id);
+  const yopiq = /oyi yopilgan/;
+  const rad = (p) => assert.rejects(p, yopiq);
+
+  //  Sinov ma'lumoti: o'tgan oyda chiqqan va hali omborda turgan konver
+  const konver = (no, status, ship) => db.query(
+    `INSERT INTO production_units (conveyor_no, part, product_id, qty, started_on, fg_on, ship_on,
+                                   status, unit_price)
+     VALUES ($1, 1, $2, 4, $3, $3, $4, $5, 700) RETURNING id`, [no, PENAL, eski, ship, status])
+    .then((r) => r.rows[0].id);
+  const chiqqan = await konver('OY-1', 'shipped', eski);
+  const ombor = await konver('OY-2', 'fg', null);
+  const eskiOp = await opYoz(eski, OYI);
+  const m = (await H.id(`INSERT INTO materials (name, uom, category)
+    VALUES ('Sinov oy material', 'dona', 'FURN') RETURNING id`)).id;
+  const wh = (await H.id(`SELECT id FROM warehouses WHERE code = 'FURN'`)).id;
+  const mov = (sana, qty, narx, fk, tk, tid) => db.query(
+    `INSERT INTO material_moves (material_id, qty, from_kind, from_id, to_kind, to_id, moved_on, ccy, price)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'USD', $8) RETURNING id`,
+    [m, qty, fk, fk === 'warehouse' ? wh : null, tk, tid, sana, narx]).then((r) => r.rows[0].id);
+  await mov(eski, 10, 5, 'opening', 'warehouse', wh);
+  const sarf = await mov(eski, 4, null, 'warehouse', 'unit', chiqqan);
+
+  //  ── Kim va qachon yopadi ─────────────────────────────────────────
+  assert.equal((await admin('POST', '/api/cash/oy/yop', { oy: joriy })).status, 400, 'tugamagan oy');
+  await db.query(`INSERT INTO workers (name, active) VALUES ('Sinov oy kassir', true)`);
+  await db.query(`INSERT INTO worker_roles (worker_id, role_code)
+    SELECT id, 'kassir' FROM workers WHERE name = 'Sinov oy kassir'`);
+  const kassir = H.api(base, await H.sessionFor('Sinov oy kassir'));
+  assert.equal((await kassir('POST', '/api/cash/oy/yop', { oy: OYI })).status, 403);
+  const kut = await opYoz(eski, OYI, 'pending');
+  const k = await admin('POST', '/api/cash/oy/yop', { oy: OYI });
+  assert.equal(k.status, 400); assert.match(k.body.error, /Qabul qilinmagan pul/);
+  await db.query(`UPDATE cash_ops SET status = 'cancelled' WHERE status = 'pending'`);
+
+  const pl = async () => (await admin('GET', `/api/cash/pl?from=2026-01&to=${joriy}`)).body;
+  const oyi = (x) => JSON.stringify(x.rows.filter((r) => r.pl_month.slice(0, 7) <= OYI)
+    .map((r) => [r.pl_month, r.kind, r.group_code, r.item_id, r.item_name, Number(r.amount_usd)]).sort());
+  //  jsonb kalitlar tartibini saqlamaydi — qiymatlari solishtiriladi
+  const kap = async () => { const x = (await admin('GET',
+    `/api/cash/working-capital?from=${OYI}-01&to=${oxiri}`)).body;
+    return JSON.stringify([...x.rows, ...x.wip_turkum].map((r) => Object.entries(r).sort())); };
+  const mah = async () => JSON.stringify((await admin('GET',
+    `/api/cash/pl/products?from=${OYI}&to=${OYI}`)).body.rows.map((r) => [r.product_id, r.savdo, r.tannarx]).sort());
+  const plA = await pl(), kapA = await kap(), mahA = await mah();
+  try {
+    const y = await admin('POST', '/api/cash/oy/yop', { oy: OYI });
+    assert.equal(y.status, 200, y.text);
+    assert.equal(oyi(await pl()), oyi(plA), 'surat — yopishdan oldingi raqamning o\'zi');
+    assert.equal(await kap(), kapA); assert.equal(await mah(), mahA);
+    assert.equal((await pl()).yopiq.oy, OYI);
+    assert.equal((await admin('POST', '/api/cash/oy/yop', { oy: OYI })).status, 400, 'ikki marta emas');
+
+    //  ── Eski sana — hech kimga ───────────────────────────────────
+    await rad(opYoz(eski, OYI));
+    await rad(opYoz(bugun, OYI));                       // hisobot oyi yopiq
+    const bek = await admin('PATCH', `/api/cash/ops/${eskiOp}`, { status: 'cancelled' });
+    assert.equal(bek.status, 400, bek.text); assert.match(bek.body.error, yopiq);
+    await rad(db.query(`UPDATE cash_ops SET amount = 11 WHERE id = $1`, [eskiOp]));
+    await rad(db.query(`DELETE FROM cash_ops WHERE id = $1`, [eskiOp]));
+    await rad(mov(eski, 1, 5, 'opening', 'warehouse', wh));
+    await rad(db.query(`UPDATE material_moves SET status = 'cancelled' WHERE id = $1`, [sarf]));
+    await rad(mov(bugun, 1, null, 'warehouse', 'unit', chiqqan));   // muzlagan oyda chiqqan
+    await rad(db.query(`UPDATE production_units SET unit_price = 1 WHERE id = $1`, [chiqqan]));
+    await rad(db.query(`UPDATE production_units SET status = 'fg', ship_on = NULL WHERE id = $1`, [chiqqan]));
+    await rad(db.query(`UPDATE production_units SET status = 'shipped', ship_on = $2 WHERE id = $1`, [ombor, eski]));
+    await rad(konver('OY-3', 'fg', null));
+    await rad(db.query(`INSERT INTO customers (name, opening_debt, opening_debt_on) VALUES ('Sinov oy qarz', 5, $1)`, [eski]));
+
+    //  ── Bugungi ish to'silmaydi ──────────────────────────────────
+    await opYoz(bugun, joriy);
+    await db.query(`UPDATE cash_ops SET note = 'izoh' WHERE id = $1`, [eskiOp]);
+    const { rows: [bol] } = await db.query(
+      `INSERT INTO production_units (conveyor_no, part, product_id, qty, started_on, fg_on, status)
+       SELECT conveyor_no, 2, product_id, 1, started_on, fg_on, status FROM production_units
+        WHERE id = $1 RETURNING id`, [ombor]);
+    await db.query(`UPDATE production_units SET qty = qty - 1 WHERE id = $1`, [ombor]);
+    await db.query(`UPDATE production_units SET status = 'shipped', ship_on = $2 WHERE id = $1`, [bol.id, bugun]);
+    await mov(bugun, 1, null, 'warehouse', 'unit', ombor);
+
+    //  ── Raqam siljimaydi: keyingi kirim o'rtacha narxni o'zgartirdi ─
+    await mov(bugun, 100, 50, 'opening', 'warehouse', wh);
+    await db.query(`UPDATE products SET std_cost = COALESCE(std_cost, 0) + 77, price_opt = 9999 WHERE id = $1`, [PENAL]);
+    const jonli = (await db.query(`SELECT SUM(amount)::float AS s FROM v_cogs_live WHERE pl_month = $1`, [OYI + '-01'])).rows[0].s;
+    const surat = (await db.query(`SELECT SUM(amount)::float AS s FROM v_cogs_lines WHERE pl_month = $1`, [OYI + '-01'])).rows[0].s;
+    assert.notEqual(jonli, surat, 'jonli hisob siljidi');
+    assert.equal(oyi(await pl()), oyi(plA), 'yopilgan oy — siljimadi');
+    assert.equal(await kap(), kapA, 'kapital ham'); assert.equal(await mah(), mahA, 'mahsulotlar ham');
+
+    //  Migratsiya yopilgan oy bilan ham o'tadi va qulf joyida qoladi
+    await require('../migrate').migrate({ quiet: true });
+    await rad(opYoz(eski, OYI));
+    assert.equal(oyi(await pl()), oyi(plA));
+
+    //  ── Qayta ochish — sababi bilan ──────────────────────────────
+    assert.equal((await admin('POST', '/api/cash/oy/och', { oy: OYI })).status, 400, 'sababsiz');
+    assert.equal((await kassir('POST', '/api/cash/oy/och', { oy: OYI, sabab: 'x' })).status, 403);
+  } finally {
+    const o = await admin('POST', '/api/cash/oy/och', { oy: OYI, sabab: 'sinov' });
+    assert.equal(o.status, 200, o.text);
+  }
+  await opYoz(eski, OYI);
+  assert.equal(Number((await H.id(`SELECT COUNT(*) AS n FROM pl_yopiq`)).n), 0, 'surat o\'chdi');
+});
+
 test('yakun', async () => {
   server.close();
   await require('../db').db.end();

@@ -118,7 +118,9 @@ router.put('/product', need(...HUQUQ), wrap(async (req, res) => {
         `WITH o AS (
            SELECT id, amount FROM piece_work
             WHERE product_id = $1 AND section_id = $2 AND kind = 'bolim'
-              AND rate <> $3 FOR UPDATE),
+              AND rate <> $3
+              --  yopilgan oy qayta hisoblanmaydi (sql/oy-qulf.sql)
+              AND NOT oy_yopiq(work_date) FOR UPDATE),
          u AS (
            UPDATE piece_work w SET rate = $3 FROM o WHERE w.id = o.id
            RETURNING w.amount)
