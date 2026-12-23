@@ -52,7 +52,7 @@ router.get('/workers', need('admin.users'), wrap(async (_req, res) => {
     //  YANGISI qo'yiladi.
     `SELECT w.id, w.name, w.phone, w.tg_id, w.active, w.can_hold_cash,
             w.sales_head_id, w.sees_cash, w.can_add_supplier, w.kpi_bonus_tushum,
-            w.task_watch, w.ai_access, w.sees_cost, w.mat_approver, w.payroll_accrue,
+            w.task_watch, w.ai_access, w.ai_limit, w.sees_cost, w.mat_approver, w.payroll_accrue,
             w.can_mat_request,
             w.can_release, w.can_release_own, w.can_request_unit, w.can_add_customer,
             w.supply_reports, w.daily_digest,
@@ -330,11 +330,14 @@ router.patch('/workers/:id', need('admin.users'), wrap(async (req, res) => {
           can_spend_cash, sees_warehouse, can_release,
           can_request_unit, can_add_customer, supply_reports, daily_digest,
           mat_scope, sales_head_id, sees_cash, can_add_supplier,
-          kpi_bonus_tushum, task_watch, can_release_own, ai_access, sees_cost,
+          kpi_bonus_tushum, task_watch, can_release_own, ai_access, ai_limit, sees_cost,
           mat_approver, payroll_accrue, can_mat_request, roles } = req.body;
   const kod = req.body.pin ? String(req.body.pin) : null;
   if (kod && !/^\d{4,6}$/.test(kod))
     return res.status(400).json({ error: 'PIN 4-6 raqamdan iborat bo\'lishi kerak' });
+  if (ai_limit !== undefined && ai_limit !== null && ai_limit !== ''
+      && !(Number.isInteger(Number(ai_limit)) && Number(ai_limit) >= 1 && Number(ai_limit) <= 500))
+    return res.status(400).json({ error: 'AI chegarasi 1 dan 500 gacha butun son bo\'lishi kerak' });
   const tg = tgId(tg_id);
 
   //  ★ HALQA BO'LMAYDI. Bazadagi CHECK o'zini o'ziga biriktirishni
@@ -434,7 +437,9 @@ router.patch('/workers/:id', need('admin.users'), wrap(async (req, res) => {
          --  Ish haqi — o'z tsexiga hisoblash (izoh: sql/units.sql).
          payroll_accrue = COALESCE($35, payroll_accrue),
          --  Talabnoma yozish — izoh: sql/units.sql.
-         can_mat_request = COALESCE($36, can_mat_request)
+         can_mat_request = COALESCE($36, can_mat_request),
+         --  Tahlilchiga kuniga nechta savol (izoh: sql/ai.sql).
+         ai_limit = COALESCE($37, ai_limit)
        WHERE id = $1`,
       [id, name || null, phone || null, pinCols(kod)[0],
        tg, typeof active === 'boolean' ? active : null,
@@ -466,7 +471,8 @@ router.patch('/workers/:id', need('admin.users'), wrap(async (req, res) => {
        typeof sees_cost === 'boolean' ? sees_cost : null,
        typeof mat_approver === 'boolean' ? mat_approver : null,
        typeof payroll_accrue === 'boolean' ? payroll_accrue : null,
-       typeof can_mat_request === 'boolean' ? can_mat_request : null]);
+       typeof can_mat_request === 'boolean' ? can_mat_request : null,
+       ai_limit === undefined || ai_limit === null || ai_limit === '' ? null : Number(ai_limit)]);
     if (Array.isArray(roles)) {
       await client.query(`DELETE FROM worker_roles WHERE worker_id = $1`, [id]);
       for (const r of roles) {

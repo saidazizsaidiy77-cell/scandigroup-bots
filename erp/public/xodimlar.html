@@ -788,6 +788,11 @@ function openForm(id){
                   («bu oy stul rejasi qanday?»); «Kunlik xulosa» belgisi bilan
                   ertalab tahlil ham keladi. Ma'lumot uning O'Z huquqi
                   doirasida</span></span>
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap">
+                kuniga
+                <input type="number" id="wAiLim" min="1" max="500" step="1"
+                       style="width:70px" value="${w?.ai_limit ?? 20}">
+                ta savol</label>
             </div></div>
 
           <!--  ★ QAYSI TELEGRAM XABARI KELADI (izoh: sql/core.sql).
@@ -1029,6 +1034,7 @@ async function save(id){
     kpi_bonus_tushum: $('wBonusTushum').checked,
     task_watch: $('wTaskWatch').checked,
     ai_access: $('wAi').checked,
+    ai_limit: $('wAiLim').value,
     sees_cost: $('wCost').checked,
     payroll_accrue: $('wPayAcc').checked,
     mat_approver: $('wMatOk').checked,

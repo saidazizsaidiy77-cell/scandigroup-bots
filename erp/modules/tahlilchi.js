@@ -19,9 +19,45 @@
  * ========================================================================== */
 const express = require('express');
 const { db, wrap } = require('../db');
-const { createSession } = require('../auth');
+const { createSession, need } = require('../auth');
 
 const MODEL = process.env.AI_MODEL || 'claude-opus-5-5';
+
+//  ★ NARX — 1 MILLION TOKEN UCHUN, $ (Anthropic narxlar sahifasi,
+//  2026-12). Keshga yozish kiruvchining 1,25 barobari, keshdan o'qish
+//  shu modellarda 0,05 barobari. Ro'yxatda yo'q model «AI xarajati»
+//  sahifasida narxsiz ko'rinadi — taxmin bilan raqam aytilmaydi.
+const NARX = {
+  'claude-opus-5-6':   { kir: 4, chiq: 20, oqish: 0.05 },
+  'claude-opus-5-5':   { kir: 4, chiq: 20, oqish: 0.05 },
+  'claude-sonnet-5-6': { kir: 2, chiq: 10, oqish: 0.05 },
+  'claude-sonnet-5-5': { kir: 2, chiq: 10, oqish: 0.05 },
+};
+function narxi(model, t) {
+  const n = NARX[model];
+  if (!n) return null;
+  return (Number(t.input_tokens || 0) * n.kir
+        + Number(t.cache_write || 0) * n.kir * 1.25
+        + Number(t.cache_read || 0) * n.kir * n.oqish
+        + Number(t.output_tokens || 0) * n.chiq) / 1e6;
+}
+
+//  ★ KUNLIK CHEGARA (izoh: sql/ai.sql). Kun — Toshkent kuni: server
+//  UTC da yuradi va kechki 19:00 dan keyingi savol «ertangi» bo'lib
+//  qolmasin. Faqat suhbat sanaladi, ertalabki xulosa emas.
+async function chegara(workerId) {
+  const { rows } = await db.query(
+    `SELECT w.ai_limit AS lim,
+            (SELECT COUNT(*)::int FROM ai_log l
+              WHERE l.worker_id = w.id AND l.kind = 'chat'
+                AND l.created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Tashkent')
+                                     AT TIME ZONE 'Asia/Tashkent')) AS n
+       FROM workers w WHERE w.id = $1`, [workerId]);
+  const r = rows[0] || { lim: 0, n: 0 };
+  return { lim: r.lim, n: r.n, tugadi: r.n >= r.lim };
+}
+const chegaraMatn = (c) => `Bugungi chegara tugadi: kuniga ${c.lim} ta savol. `
+  + 'Ertaga qayta yozing yoki ko\'proq kerak bo\'lsa administratorga ayting.';
 const MAX_JAVOB = 30000;        // bitta vosita javobi (belgi) — kontekst to'lmasin
 const TARIX_DAQIQA = 30;        // shuncha jim turilsa suhbat yangidan boshlanadi
 const TARIX_SAVOL = 8;          // bitta suhbatda shuncha savoldan keyin ham
@@ -162,13 +198,21 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
   const messages = [...tarix, { role: 'user',
     content: `[Bugun ${bugun}. So'rayapti: ${w.name || '—'} (${w.rollar || 'rolsiz'})]\n${savol}` }];
 
-  let oxirgi = null, kirdi = 0, chiqdi = 0, xato = null, matn = '';
+  let oxirgi = null, kirdi = 0, chiqdi = 0, okidi = 0, yozdi = 0, xato = null, matn = '';
+  //  ★ KESH (narxni kamaytiradi). Har savol 3–10 marta API ga boradi va
+  //  har safar oldingi hammasi QAYTA yuboriladi. Ikki belgi:
+  //  · system matnida — u hamma xodim uchun bir xil, keyingi savol
+  //    (boshqa xodimniki ham) uni keshdan o'qiydi;
+  //  · yuqori darajadagi `cache_control` — belgi oxirgi xabarga o'zi
+  //    siljiydi va vosita aylanasidagi har keyingi qadam oldingisini
+  //    keshdan o'qiydi.
   const runner = claude().beta.messages.toolRunner({
     model: MODEL,
     max_tokens: 16000,
     max_iterations: 12,
     thread: false,
-    system: SYSTEM,
+    system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
+    cache_control: { type: 'ephemeral' },
     output_config: { effort: 'medium' },
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
@@ -180,6 +224,8 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
       oxirgi = m;
       kirdi += Number(m.usage?.input_tokens || 0);
       chiqdi += Number(m.usage?.output_tokens || 0);
+      okidi += Number(m.usage?.cache_read_input_tokens || 0);
+      yozdi += Number(m.usage?.cache_creation_input_tokens || 0);
     }
     if (oxirgi?.stop_reason === 'refusal')
       matn = 'Bu savolga javob bera olmayman.';
@@ -192,9 +238,10 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
   }
   await db.query(
     `INSERT INTO ai_log (worker_id, kind, question, answer, tools, input_tokens,
-                         output_tokens, error)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [workerId, kind, savol, matn, ishlatilgan, kirdi, chiqdi, xato]);
+                         output_tokens, error, model, cache_read, cache_write)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [workerId, kind, savol, matn, ishlatilgan, kirdi, chiqdi, xato,
+     oxirgi?.model || MODEL, okidi, yozdi]);
   const keyingi = xato || !oxirgi ? tarix
     : [...runner.params.messages, { role: 'assistant', content: oxirgi.content }];
   return { matn, tarix: keyingi, tools: ishlatilgan, xato };
@@ -218,8 +265,65 @@ router.post('/savol', wrap(async (req, res) => {
   if (!yoqilganmi()) return res.status(503).json({ error: 'ANTHROPIC_API_KEY qo\'yilmagan' });
   const savol = String(req.body?.savol || '').trim().slice(0, 2000);
   if (!savol) return res.status(400).json({ error: 'Savol bo\'sh' });
+  const c = await chegara(req.user.id);
+  if (c.tugadi) return res.status(429).json({ error: chegaraMatn(c) });
   const r = await javob({ workerId: req.user.id, savol, asos: asosOl(req) });
   res.json({ javob: r.matn, tools: r.tools });
+}));
+
+//  ── AI XARAJATI: GET /api/ai/xarajat?from&to ──────────────────────────
+//  Kim qancha so'radi va qancha pul ketdi — jurnaldan (ai_log). Narx
+//  `NARX` jadvalidan hisoblanadi; Anthropic hisobidagi raqam bilan
+//  bir xil bo'lishi uchun kesh tokenlari ham alohida sanaladi.
+router.get('/xarajat', need('admin.users'), wrap(async (req, res) => {
+  const kun = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  const bugun = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const from = kun(req.query.from) || bugun.slice(0, 8) + '01';
+  const to = kun(req.query.to) || bugun;
+  const { rows } = await db.query(
+    `SELECT l.worker_id, w.name, l.kind, l.model,
+            (l.created_at AT TIME ZONE 'Asia/Tashkent')::date AS kun,
+            COUNT(*)::int AS n,
+            COUNT(*) FILTER (WHERE l.error IS NOT NULL)::int AS xato,
+            SUM(l.input_tokens)::bigint AS input_tokens,
+            SUM(l.output_tokens)::bigint AS output_tokens,
+            SUM(l.cache_read)::bigint AS cache_read,
+            SUM(l.cache_write)::bigint AS cache_write
+       FROM ai_log l LEFT JOIN workers w ON w.id = l.worker_id
+      WHERE (l.created_at AT TIME ZONE 'Asia/Tashkent')::date BETWEEN $1 AND $2
+      GROUP BY 1, 2, 3, 4, 5`, [from, to]);
+  const xodim = new Map(), kunlar = new Map();
+  let jami = 0, savol = 0, xulosa = 0, narxsiz = 0;
+  for (const r of rows) {
+    const usd = narxi(r.model || MODEL, r);
+    if (usd === null) narxsiz += r.n;
+    const u = usd || 0;
+    jami += u;
+    if (r.kind === 'chat') savol += r.n; else xulosa += r.n;
+    const x = xodim.get(r.worker_id) || { worker_id: r.worker_id, name: r.name || '—',
+      savol: 0, xulosa: 0, xato: 0, usd: 0 };
+    if (r.kind === 'chat') x.savol += r.n; else x.xulosa += r.n;
+    x.xato += r.xato; x.usd += u;
+    xodim.set(r.worker_id, x);
+    const k = String(r.kun instanceof Date ? r.kun.toISOString() : r.kun).slice(0, 10);
+    const d = kunlar.get(k) || { kun: k, savol: 0, xulosa: 0, usd: 0 };
+    if (r.kind === 'chat') d.savol += r.n; else d.xulosa += r.n;
+    d.usd += u;
+    kunlar.set(k, d);
+  }
+  const yaxlit = (v) => Math.round(v * 100) / 100;
+  const { rows: ochiq } = await db.query(
+    `SELECT id, name, ai_limit, tg_id IS NOT NULL AS tg, daily_digest
+       FROM workers WHERE active AND ai_access ORDER BY name`);
+  res.json({
+    from, to, model: MODEL, kalit: yoqilganmi(),
+    jami: yaxlit(jami), savol, xulosa, narxsiz,
+    xodimlar: [...xodim.values()].map((x) => ({ ...x, usd: yaxlit(x.usd) }))
+      .sort((a, b) => b.usd - a.usd),
+    kunlar: [...kunlar.values()].map((d) => ({ ...d, usd: yaxlit(d.usd) }))
+      .sort((a, b) => (a.kun < b.kun ? 1 : -1)),
+    ochiq,
+  });
 }));
 
 //  ── Telegram: botga yozilgan savol ────────────────────────────────────
@@ -275,6 +379,8 @@ async function xabarniQayta(token, msg) {
       + '/yangi — yangi suhbat');
   }
   if (!savol) return;
+  const c = await chegara(w.id);
+  if (c.tugadi) return yoz(chegaraMatn(c));
   let s = suhbat.get(chatId);
   if (!s || Date.now() - s.vaqt > TARIX_DAQIQA * 60000 || s.n >= TARIX_SAVOL)
     s = { tarix: [], n: 0 };
@@ -356,4 +462,4 @@ async function kunlikYubor() {
   return n;
 }
 
-module.exports = { router, javob, boshla, kunlikYubor, ENDPOINTLAR, oqi };
+module.exports = { router, javob, boshla, kunlikYubor, ENDPOINTLAR, oqi, narxi };

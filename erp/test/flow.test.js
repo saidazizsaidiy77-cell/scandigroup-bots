@@ -14724,7 +14724,8 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
       res.end(JSON.stringify({ id: 'msg_' + sorovlar.length, type: 'message',
         role: 'assistant', model: j.model, content,
         stop_reason: natija ? 'end_turn' : 'tool_use', stop_sequence: null,
-        usage: { input_tokens: 100, output_tokens: 20 } }));
+        usage: { input_tokens: 100, output_tokens: 20,
+                 cache_read_input_tokens: 1000, cache_creation_input_tokens: 0 } }));
     });
   });
   await new Promise((r) => soxta.listen(0, r));
@@ -14752,6 +14753,34 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
       `SELECT kind, tools, input_tokens FROM ai_log WHERE worker_id = $1
         ORDER BY id DESC LIMIT 1`, [adminId])).rows[0];
     assert.deepEqual([log.kind, log.tools, log.input_tokens], ['chat', ['kpi_umumiy'], 200]);
+
+    //  ★ KESH: system matni va yuqori darajada belgi bor
+    assert.deepEqual(sorovlar[0].cache_control, { type: 'ephemeral' });
+    assert.deepEqual(sorovlar[0].system[0].cache_control, { type: 'ephemeral' });
+
+    //  ★ XARAJAT: 2 so'rov × (100 kir + 1000 kesh + 20 chiq) Opus 5.5 narxida
+    const x = await admin('GET', '/api/ai/xarajat');
+    assert.equal(x.status, 200, x.text);
+    const mening = x.body.xodimlar.find((v) => v.worker_id === adminId);
+    assert.equal(mening.savol, 1);
+    assert.equal(x.body.jami, Math.round(((200 * 4 + 2000 * 4 * 0.05 + 40 * 20) / 1e6) * 100) / 100);
+    assert.equal(require('../modules/tahlilchi').narxi('claude-opus-5-5',
+      { input_tokens: 1e6, output_tokens: 1e6, cache_read: 1e6, cache_write: 1e6 }), 4 + 20 + 0.2 + 5);
+    assert.ok(x.body.ochiq.some((v) => v.id === adminId && v.ai_limit === 20));
+    assert.equal((await sotuvchi('GET', '/api/ai/xarajat')).status, 403);
+
+    //  ★ KUNLIK CHEGARA: 1 ga tushirilsa, bugun bitta savol berilgan —
+    //  keyingisi API ga bormaydi
+    assert.equal((await admin('PATCH', `/api/admin/workers/${adminId}`,
+      { ai_limit: 0 })).status, 400);
+    assert.equal((await admin('PATCH', `/api/admin/workers/${adminId}`,
+      { ai_limit: 1 })).status, 200);
+    const oldin = sorovlar.length;
+    const ch = await admin('POST', '/api/ai/savol', { savol: 'Yana?' });
+    assert.equal(ch.status, 429);
+    assert.match(ch.body.error, /chegara tugadi: kuniga 1 ta/);
+    assert.equal(sorovlar.length, oldin);
+    await db.query(`UPDATE workers SET ai_limit = 20 WHERE id = $1`, [adminId]);
 
     //  ★ HUQUQ SO'RAGAN XODIMNIKI: sotuvchida kassa huquqi yo'q —
     //  foyda-zarar unga ochilmaydi va agent buni aylanib o'tolmaydi.
