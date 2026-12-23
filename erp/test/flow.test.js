@@ -14819,6 +14819,31 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
   }
 });
 
+//  ★ TAHLILCHI O'QIYDIGAN HAR HISOBOT HAQIQATAN BOR: manzil xato
+//  yozilsa agent «Xato 404» olib, bo'sh javob berardi va buni hech
+//  kim sezmasdi. Administrator nomidan har biri o'qiladi.
+test('tahlilchi AI: ro\'yxatdagi har hisobot javob beradi', async () => {
+  const { ENDPOINTLAR, oqi } = require('../modules/tahlilchi');
+  const adminId = (await H.id(`SELECT id FROM workers WHERE name = 'Administrator'`)).id;
+  const id = async (sql) => (await H.id(sql))?.id;
+  const misol = {
+    konver: { no: 'X' },
+    mijoz_lentasi: { id: await id(`SELECT id FROM customers ORDER BY id LIMIT 1`) },
+    buyurtma: { id: await id(`SELECT id FROM orders ORDER BY id LIMIT 1`) },
+    konver_tarixi: { id: await id(`SELECT id FROM production_units ORDER BY id LIMIT 1`) },
+    material_harakati: { material_id: await id(`SELECT id FROM materials ORDER BY id LIMIT 1`) },
+    material_narxlari: { id: await id(`SELECT id FROM materials ORDER BY id LIMIT 1`) },
+    konver_sarfi: { no: 'X' },
+    taminotchi_lentasi: { id: await id(`SELECT id FROM suppliers ORDER BY id LIMIT 1`) },
+    xodim_ish_haqi: { id: adminId },
+  };
+  for (const k of Object.keys(ENDPOINTLAR)) {
+    const m = await oqi({ workerId: adminId, asos: base }, k, misol[k] || {});
+    assert.doesNotMatch(String(m), /^(Xato (404|500)|Noma'lum|params\.id kerak|Huquq yo'q)/,
+      `${k}: ${String(m).slice(0, 200)}`);
+  }
+});
+
 //  ★ XOM ASHYO TASDIG'I (zavod qarori, 2026-11; izoh: sql/units.sql).
 //  Belgi hech kimda bo'lmasa qoida uxlaydi; qo'yilgach T/M omborga
 //  jo'natilgan konver «ma'qul» deyilmaguncha qabul qilinmaydi, rad
