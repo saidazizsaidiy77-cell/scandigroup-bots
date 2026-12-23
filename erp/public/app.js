@@ -563,6 +563,12 @@ const App = (() => {
       title: 'Xodimlar', lead: 'Rollar va kirish',
       text: "Xodim qo'shish, PIN berish, rol va tsex biriktirish",
       perm: ['admin.users'] },
+    //  ★ AI XARAJATI (izoh: modules/tahlilchi.js) — Tahlilchi AI ga
+    //  kim qancha savol berdi va Claude API ga qancha pul ketdi.
+    { href: '/ai-xarajat.html', mod: 'payroll', nav: 'AI xarajati',
+      title: 'AI xarajati', lead: 'Tahlilchi AI',
+      text: "Kim qancha savol berdi · kunlar bo'yicha xarajat · kimga ochiq va kuniga necha savol",
+      perm: ['admin.users'] },
 
     // ─────────────────────────────────────────── HALI YOZILMAGAN BO'LIMLAR
     //
