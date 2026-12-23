@@ -58,6 +58,8 @@ async function chegara(workerId) {
 }
 const chegaraMatn = (c) => `Bugungi chegara tugadi: kuniga ${c.lim} ta savol. `
   + 'Ertaga qayta yozing yoki ko\'proq kerak bo\'lsa administratorga ayting.';
+const { writeBook } = require('../xlsx');
+const EXCEL_VARAQ = 10, EXCEL_QATOR = 5000;
 const MAX_JAVOB = 30000;        // bitta vosita javobi (belgi) — kontekst to'lmasin
 const TARIX_DAQIQA = 30;        // shuncha jim turilsa suhbat yangidan boshlanadi
 const TARIX_SAVOL = 8;          // bitta suhbatda shuncha savoldan keyin ham
@@ -108,6 +110,7 @@ QOIDALAR
 - Sana: DD.MM.YYYY. Pul: 12 500 $ ko'rinishida.
 - Xodim qaysi tilda yozsa — o'sha tilda (o'zbek lotin yoki rus) javob ber.
 - Sen faqat o'qiysan: hech narsani o'zgartira olmaysan. Biror ish qilish kerak bo'lsa — kim va qayerda qilishini ayt.
+- EXCEL: xodim «Excel», «fayl», «jadval qilib ber» desa yoki javob 15 qatordan uzun ro'yxat bo'lsa — excel_yuborish vositasi bilan fayl yasa (vosita ro'yxatda bo'lsa). Har varaqda bitta mantiqiy jadval, ustun nomlari o'zbekcha, pul va dona — SON bo'lib (matn emas). Matnda faqat 3–6 qatorli qisqa xulosa yoz va fayl yuborilganini ayt; jadvalni matnga takrorlama.
 
 ATAMALAR
 konver — ishlab chiqarish birligi, raqami bilan (K26-0041 korpus, S26-104 stul, C26-227 stol, Z26-0001 maxsus);
@@ -165,9 +168,10 @@ const yoqilganmi = () => String(process.env.ANTHROPIC_API_KEY || '').trim() !== 
 
 //  ★ SAVOLGA JAVOB — BITTA JOY. Telegram ham, sayt ham, kunlik
 //  xulosa ham shundan o'tadi.
-async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
+async function javob({ workerId, savol, tarix = [], asos, kind = 'chat', kanal = 'sayt' }) {
   const { betaTool } = require('@anthropic-ai/sdk/helpers/beta/json-schema');
   const ishlatilgan = [];
+  const fayllar = [];
   const vosita = betaTool({
     name: 'erp_oqish',
     description: 'ZELTA ERP hisobotini o\'qiydi (faqat o\'qish). Hisobotlar:\n'
@@ -185,6 +189,51 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
       ishlatilgan.push(endpoint);
       try { return await oqi({ workerId, asos }, endpoint, params); }
       catch (e) { return 'Xato: ' + e.message; }
+    },
+  });
+
+  //  ★ EXCEL — faqat Telegram suhbatida: fayl o'sha yerga yuboriladi.
+  //  Saytda va ertalabki xulosada fayl yetkaziladigan joy yo'q.
+  const excel = betaTool({
+    name: 'excel_yuborish',
+    description: 'Excel (.xlsx) fayl yasab, xodimga Telegram\'da yuboradi. '
+      + 'Ma\'lumotni avval erp_oqish bilan o\'qi, keyin shu yerga jadval qilib ber. '
+      + `Ko'pi bilan ${EXCEL_VARAQ} varaq, har varaqda ${EXCEL_QATOR} qator.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fayl_nomi: { type: 'string', description: 'Masalan: Ishlab_chiqarilmoqda_23.12.2026 (kengaytmasiz)' },
+        varaqlar: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              nomi: { type: 'string' },
+              ustunlar: { type: 'array', items: { type: 'string' } },
+              qatorlar: { type: 'array', items: { type: 'array',
+                items: { type: ['string', 'number', 'null'] } } },
+            },
+            required: ['nomi', 'ustunlar', 'qatorlar'],
+          },
+        },
+      },
+      required: ['fayl_nomi', 'varaqlar'],
+    },
+    run: async ({ fayl_nomi, varaqlar }) => {
+      ishlatilgan.push('excel_yuborish');
+      if (fayllar.length >= 3) return 'Bitta javobda 3 tadan ortiq fayl yuborilmaydi.';
+      const vs = (Array.isArray(varaqlar) ? varaqlar : []).slice(0, EXCEL_VARAQ).map((v) => ({
+        nomi: String(v?.nomi || 'Varaq'),
+        ustunlar: (Array.isArray(v?.ustunlar) ? v.ustunlar : []).map(String),
+        qatorlar: (Array.isArray(v?.qatorlar) ? v.qatorlar : []).slice(0, EXCEL_QATOR)
+          .map((q) => (Array.isArray(q) ? q : [q])),
+      }));
+      if (!vs.length) return 'Varaq yo\'q — kamida bitta varaq kerak.';
+      const nom = (String(fayl_nomi || 'Hisobot').replace(/[^\p{L}\p{N}._ -]/gu, '_')
+        .replace(/\.xlsx$/i, '').slice(0, 80) || 'Hisobot') + '.xlsx';
+      fayllar.push({ nom, buf: writeBook(vs) });
+      return `Fayl tayyor: ${nom} (${vs.map((v) => `${v.nomi}: ${v.qatorlar.length} qator`).join(', ')}). `
+        + 'Javobdan keyin xodimga yuboriladi.';
     },
   });
 
@@ -216,7 +265,7 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
     output_config: { effort: 'medium' },
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    tools: [vosita],
+    tools: kanal === 'telegram' ? [vosita, excel] : [vosita],
     messages,
   });
   try {
@@ -244,7 +293,7 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat' }) {
      oxirgi?.model || MODEL, okidi, yozdi]);
   const keyingi = xato || !oxirgi ? tarix
     : [...runner.params.messages, { role: 'assistant', content: oxirgi.content }];
-  return { matn, tarix: keyingi, tools: ishlatilgan, xato };
+  return { matn, tarix: keyingi, tools: ishlatilgan, xato, fayllar };
 }
 
 //  ── Sayt yo'li: POST /api/ai/savol ────────────────────────────────────
@@ -356,6 +405,17 @@ async function tg(token, metod, body) {
   return j.result;
 }
 
+//  Fayl yuborish (sendDocument) — multipart, JSON emas.
+async function hujjat(token, chatId, f) {
+  const fd = new FormData();
+  fd.set('chat_id', String(chatId));
+  fd.set('document', new Blob([f.buf], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), f.nom);
+  const r = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: 'POST', body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(`Telegram ${r.status}: ${j.description || ''}`);
+}
+
 async function xabarniQayta(token, msg) {
   const chatId = msg.chat.id;
   const savol = String(msg.text || '').trim();
@@ -388,9 +448,17 @@ async function xabarniQayta(token, msg) {
     { chat_id: chatId, action: 'typing' }).catch(() => {}), 4500);
   tg(token, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
   try {
-    const r = await javob({ workerId: w.id, savol: savol.slice(0, 2000), tarix: s.tarix, asos: ASOS });
+    const r = await javob({ workerId: w.id, savol: savol.slice(0, 2000), tarix: s.tarix,
+                            asos: ASOS, kanal: 'telegram' });
     suhbat.set(chatId, { tarix: r.tarix, vaqt: Date.now(), n: s.n + 1 });
     for (const b of bolib(r.matn)) await yoz(b);
+    for (const f of r.fayllar || []) {
+      try { await hujjat(token, chatId, f); }
+      catch (e) {
+        console.error('[tahlilchi] fayl:', e.message);
+        await yoz(`Faylni (${f.nom}) yuborib bo'lmadi. Birozdan keyin qayta so'rang.`);
+      }
+    }
   } finally { clearInterval(yozmoqda); }
 }
 

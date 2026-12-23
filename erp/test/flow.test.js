@@ -14707,6 +14707,7 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
   const { db } = require('../db');
   const sorovlar = [];
   let endpoint = 'kpi_umumiy';
+  let chaqiruv = null;        // berilsa — erp_oqish o'rniga shu vosita
   const soxta = http.createServer((req, res) => {
     let b = '';
     req.on('data', (c) => { b += c; });
@@ -14718,7 +14719,8 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
         && oxirgi.content.find((c) => c.type === 'tool_result');
       const content = natija
         ? [{ type: 'text', text: 'NATIJA: ' + JSON.stringify(natija.content).slice(0, 300) }]
-        : [{ type: 'tool_use', id: 'tu_' + sorovlar.length, name: 'erp_oqish',
+        : [chaqiruv ? { type: 'tool_use', id: 'tu_' + sorovlar.length, ...chaqiruv }
+          : { type: 'tool_use', id: 'tu_' + sorovlar.length, name: 'erp_oqish',
              input: { endpoint, params: { mon: '2026-11' } } }];
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ id: 'msg_' + sorovlar.length, type: 'message',
@@ -14748,6 +14750,7 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
     assert.deepEqual(r.body.tools, ['kpi_umumiy']);
     assert.equal(sorovlar[0].model, 'claude-opus-5-5');
     assert.equal(sorovlar[0].tools[0].name, 'erp_oqish');
+    assert.equal(sorovlar[0].tools.length, 1, 'saytda Excel vositasi yo\'q');
     assert.match(sorovlar[0].messages[0].content, /Administrator/);
     const log = (await db.query(
       `SELECT kind, tools, input_tokens FROM ai_log WHERE worker_id = $1
@@ -14790,6 +14793,22 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
     const s = await sotuvchi('POST', '/api/ai/savol', { savol: 'Foyda qancha?' });
     assert.equal(s.status, 200, s.text);
     assert.match(s.body.javob, /Huquq yo'q/);
+
+    //  ★ EXCEL — Telegram suhbatida vosita bor va fayl Excel'da ochiladi
+    const { javob } = require('../modules/tahlilchi');
+    const { readSheet } = require('../xlsx');
+    chaqiruv = { name: 'excel_yuborish', input: { fayl_nomi: 'Sinov/hisobot',
+      varaqlar: [{ nomi: 'Konverlar', ustunlar: ['Konver', 'Soni'],
+                   qatorlar: [['S26-617', 32], ['K26-0159', 4]] }] } };
+    const bosh = sorovlar.length;
+    const ex = await javob({ workerId: adminId, savol: 'Excel qilib ber', kanal: 'telegram' });
+    assert.deepEqual(sorovlar[bosh].tools.map((t) => t.name), ['erp_oqish', 'excel_yuborish']);
+    assert.deepEqual(ex.tools, ['excel_yuborish']);
+    assert.equal(ex.fayllar.length, 1);
+    assert.equal(ex.fayllar[0].nom, 'Sinov_hisobot.xlsx');
+    assert.deepEqual(readSheet(ex.fayllar[0].buf),
+      [['Konver', 'Soni'], ['S26-617', '32'], ['K26-0159', '4']]);
+    chaqiruv = null;
     await db.query(`UPDATE workers SET ai_access = false WHERE id IN ($1, $2)`, [sot, adminId]);
   } finally {
     soxta.close();
