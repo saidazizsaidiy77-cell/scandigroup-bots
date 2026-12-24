@@ -389,6 +389,21 @@ router.get('/xarajat', need('admin.users'), wrap(async (req, res) => {
   });
 }));
 
+//  ── OXIRGI SAVOLLAR: GET /api/ai/jurnal ───────────────────────────────
+//  «Nega javob bermadi?» degan savolga javob: savol, javob boshi,
+//  qaysi hisobotlar o'qildi va xato matni. Faqat administrator.
+router.get('/jurnal', need('admin.users'), wrap(async (req, res) => {
+  const wid = Number(req.query.worker_id) || null;
+  const { rows } = await db.query(
+    `SELECT l.id, l.created_at, l.worker_id, w.name, l.kind, l.question,
+            LEFT(l.answer, 600) AS answer, l.tools, l.error, l.model,
+            l.input_tokens, l.output_tokens, l.cache_read, l.cache_write
+       FROM ai_log l LEFT JOIN workers w ON w.id = l.worker_id
+      WHERE ($1::int IS NULL OR l.worker_id = $1)
+      ORDER BY l.id DESC LIMIT 50`, [wid]);
+  res.json(rows.map((r) => ({ ...r, usd: narxi(r.model || MODEL, r) })));
+}));
+
 //  ── Telegram: botga yozilgan savol ────────────────────────────────────
 const suhbat = new Map();       // chatId → { tarix, vaqt, n }
 
