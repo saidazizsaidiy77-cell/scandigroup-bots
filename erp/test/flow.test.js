@@ -14814,6 +14814,16 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
     assert.deepEqual(readSheet(ex.fayllar[0].buf),
       [['Konver', 'Soni'], ['S26-617', '32'], ['K26-0159', '4']]);
     chaqiruv = null;
+
+    //  ★ TARIX: ikkinchi savolda ketma-ket ikkita assistant xabar yo'q
+    const b2 = sorovlar.length;
+    const ikkinchi = await javob({ workerId: adminId, savol: 'Yana bir savol',
+      tarix: ex.tarix, kanal: 'telegram' });
+    assert.equal(ikkinchi.xato, null);
+    const rollar = sorovlar[b2].messages.map((m) => m.role);
+    assert.ok(rollar.every((r, i) => i === 0 || r !== rollar[i - 1]),
+      'ketma-ket bir xil rol: ' + rollar.join(','));
+    assert.equal(ikkinchi.tarix.at(-1).role, 'assistant');
     await db.query(`UPDATE workers SET ai_access = false WHERE id IN ($1, $2)`, [sot, adminId]);
   } finally {
     soxta.close();

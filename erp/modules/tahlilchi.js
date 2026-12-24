@@ -299,14 +299,28 @@ async function javob({ workerId, savol, tarix = [], asos, kind = 'chat', kanal =
     xato = e.message;
     matn = 'Tahlilchi hozir javob bera olmadi. Birozdan keyin qayta yozing.';
   }
+  //  Tarix baribir rad etilsa (masalan, eski xotiradagi suhbat) — xodim
+  //  javobsiz qolmasin: shu savol bir marta YANGI suhbat bo'lib so'raladi.
+  if (xato && tarix.length && /bound to a different conversation/.test(xato))
+    return javob({ workerId, savol, tarix: [], asos, kind, kanal });
   await db.query(
     `INSERT INTO ai_log (worker_id, kind, question, answer, tools, input_tokens,
                          output_tokens, error, model, cache_read, cache_write)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [workerId, kind, savol, matn, ishlatilgan, kirdi, chiqdi, xato,
      oxirgi?.model || MODEL, okidi, yozdi]);
-  const keyingi = xato || !oxirgi ? tarix
-    : [...runner.params.messages, { role: 'assistant', content: oxirgi.content }];
+  //  ★ TARIX — RUNNER QANDAY YUBORGAN BO'LSA SHUNDAY (append-only).
+  //  `runner.params.messages` oxirgi javobni O'ZI ichiga oladi. Ilgari
+  //  u yana bir marta qo'shilardi: ikkita assistant xabar ketma-ket
+  //  turib qolardi va keyingi savolda API «thinking block is bound to a
+  //  different conversation» deb rad etardi (2026-12: Fozilning ketma-ket
+  //  savollari). Oxirgisi assistant bo'lmasa (eski SDK) — qo'shiladi.
+  let keyingi = tarix;
+  if (!xato && oxirgi) {
+    keyingi = [...runner.params.messages];
+    if (keyingi[keyingi.length - 1]?.role !== 'assistant')
+      keyingi.push({ role: 'assistant', content: oxirgi.content });
+  }
   return { matn, tarix: keyingi, tools: ishlatilgan, xato, fayllar };
 }
 
