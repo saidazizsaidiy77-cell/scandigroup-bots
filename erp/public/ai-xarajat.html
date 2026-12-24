@@ -36,6 +36,10 @@
   <div class="card"><h2>Kunlar bo'yicha</h2><div id="kun"></div></div>
 </div>
 <div class="card" style="margin-top:16px"><h2>Tahlilchi kimga ochiq</h2><div id="ochiq"></div></div>
+<div class="card" style="margin-top:16px"><h2>Oxirgi savollar</h2>
+  <p class="muted" style="font-size:13px;margin:0 0 8px">Oxirgi 50 ta: savol, javobning boshi,
+    qaysi hisobotlar o'qildi va xato bo'lsa — uning matni.</p>
+  <div id="jurnal"></div></div>
 
 <script>
 //  AI XARAJATI — hisob SERVERDA (`modules/tahlilchi.js`, /xarajat),
@@ -84,7 +88,23 @@ async function load() {
     : '<p class="muted">Hech kimga ochilmagan. Xodimlar sahifasida «Tahlilchi AI» belgisini qo\'ying.</p>';
 }
 
-App.start(load, 'admin.users');
+async function jurnal() {
+  let r;
+  try { r = await App.api('/api/ai/jurnal'); }
+  catch (e) { $('jurnal').innerHTML = `<p class="late">${esc(e.message)}</p>`; return; }
+  const vaqt = (s) => { const d = new Date(s); const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  $('jurnal').innerHTML = jadval(['Vaqt', 'Xodim', 'Savol', 'Javob / xato', 'Hisobotlar', 'Narx'],
+    r.map((x) => `<tr><td style="white-space:nowrap">${vaqt(x.created_at)}</td>
+      <td>${esc(x.name)}${x.kind === 'daily' ? ' <span class="muted">(xulosa)</span>' : ''}</td>
+      <td style="max-width:260px">${esc(String(x.question || '').slice(0, 300))}</td>
+      <td style="max-width:380px;font-size:12px">${x.error
+        ? `<span class="late">XATO: ${esc(x.error)}</span>` : esc(x.answer)}</td>
+      <td style="font-size:12px">${esc((x.tools || []).join(', '))}</td>
+      <td style="white-space:nowrap">${x.usd == null ? '—' : usd(x.usd)}</td></tr>`));
+}
+
+App.start(() => { load(); jurnal(); }, 'admin.users');
 </script>
 </body>
 </html>

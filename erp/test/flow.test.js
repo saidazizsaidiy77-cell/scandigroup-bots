@@ -14771,6 +14771,11 @@ test('tahlilchi AI: huquq, vosita va jurnal', async () => {
       { input_tokens: 1e6, output_tokens: 1e6, cache_read: 1e6, cache_write: 1e6 }), 4 + 20 + 0.2 + 5);
     assert.ok(x.body.ochiq.some((v) => v.id === adminId && v.ai_limit === 20));
     assert.equal((await sotuvchi('GET', '/api/ai/xarajat')).status, 403);
+    const jr = await admin('GET', '/api/ai/jurnal?worker_id=' + adminId);
+    assert.equal(jr.status, 200, jr.text);
+    assert.equal(jr.body[0].question, 'Bu oy reja qanday?');
+    assert.deepEqual(jr.body[0].tools, ['kpi_umumiy']);
+    assert.equal((await sotuvchi('GET', '/api/ai/jurnal')).status, 403);
 
     //  ★ KUNLIK CHEGARA: 1 ga tushirilsa, bugun bitta savol berilgan —
     //  keyingisi API ga bormaydi
