@@ -387,6 +387,7 @@ const pulMatn = (cur, amt) => cur === 'UZS'
 function turOptions() {
   const t = [['', 'Hammasi'], ['customer', 'Mijoz'], ['supplier', "Ta'minotchi"],
              ['worker', 'Xodim'], ['account', "Kassalar aro (ko'chirish)"],
+             ['income', 'Boshqa daromad'],
              ['expense', 'Harajat — hammasi']];
   const g = ((refs && refs.groups) || []).map(x => ['g:' + x.code, x.name]);
   const opt = ([v, n]) => `<option value="${esc(v)}"${f.tur === v ? ' selected' : ''}>${esc(n)}</option>`;

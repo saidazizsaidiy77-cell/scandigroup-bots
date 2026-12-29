@@ -242,8 +242,11 @@ router.get('/refs', need(...ANY), wrap(async (req, res) => {
                WHERE rate IS NOT NULL AND status = 'ok'
                ORDER BY op_date DESC, id DESC LIMIT 1`),
   ]);
+  //  ★ BOSHQA DAROMAD MODDALARI — faqat kassirga (izoh: POST /ops)
+  const income = boss ? (await db.query(
+    `SELECT id, name FROM income_items WHERE active ORDER BY sort, name`)).rows : [];
   res.json({
-    accounts: accounts.rows, groups: groups.rows, items: items.rows,
+    accounts: accounts.rows, groups: groups.rows, items: items.rows, income,
     customers: customers.rows, suppliers: suppliers.rows, workers: workers.rows,
     //  Butun shtat — oylik kimga berilayotganini yozish uchun
     //  (`needs_worker`). Qo'lida puli borlar ro'yxati bu EMAS: u
@@ -399,7 +402,7 @@ router.get('/ops', need(...ANY), wrap(async (req, res) => {
     [sideKind, sideId, req.query.from || null, req.query.to || null,
      req.query.q || null, dir,
      ['UZS', 'USD'].includes(req.query.cur) ? req.query.cur : null,
-     ['customer', 'supplier', 'expense', 'worker', 'account'].includes(req.query.tur)
+     ['customer', 'supplier', 'expense', 'worker', 'account', 'income'].includes(req.query.tur)
        ? req.query.tur : null,
      String(req.query.guruh || '').trim() || null]);
   //  ★ YO'NALISHNI SERVER AYTADI. Lenta bitta JOY haqida va o'sha joy
@@ -534,6 +537,8 @@ async function davrHisobi(kind, id, from, to) {
 const SIDES = {
   account:  'cash_accounts', worker: 'workers',
   customer: 'customers',     supplier: 'suppliers',
+  //  ★ BOSHQA DAROMAD — faqat «qayerdan» bo'ladi (izoh: sql/cash.sql)
+  income:   'income_items',
 };
 
 async function assertSide(client, kind, id, req) {
@@ -752,6 +757,25 @@ router.post('/ops', need('cash.entry', 'cash.manage', 'cash.bank'), wrap(async (
       if (!/^\d{4}-\d{2}$/.test(m))
         throw new Error('Foyda-zarar oyi tanlanmagan');
       pl_month = m + '-01';
+    }
+
+    //  ★ BOSHQA DAROMAD (izoh: sql/cash.sql, `income_items`). Faqat
+    //  KASSIR yozadi va pul faqat KASSAGA tushadi: moddadan xodimning
+    //  qo'liga yoki mijozga pul «kelmaydi». Oy so'raladi — svet puli
+    //  yil oxirida to'lansa ham, qaysi oyning foydasiga ekanini kassir
+    //  hal qiladi. Mijozdan kelgan pul emas, ya'ni savdo KPI si va
+    //  menejerning tushumi uni sanamaydi (`from_kind = 'customer'`).
+    if (to_kind === 'income') throw new Error('Daromad moddasiga pul chiqmaydi');
+    if (from_kind === 'income') {
+      if (!boss) throw new Error('Boshqa daromadni faqat kassir yozadi');
+      if (to_kind !== 'account') throw new Error('Boshqa daromad faqat kassaga tushadi');
+      const ii = (await client.query(
+        `SELECT 1 FROM income_items WHERE id = $1 AND active`, [from_id])).rows[0];
+      if (!ii) throw new Error('Daromad moddasi topilmadi');
+      const m = String(b.pl_month || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(m)) throw new Error('Foyda-zarar oyi tanlanmagan');
+      pl_month = m + '-01';
+      item_id = null;
     }
 
     //  ★ OYLIK KIMNIKI EKANI SO'RALADI (zavod qarori, 2026-09).
@@ -1418,7 +1442,10 @@ router.get('/dashboard', need(...READ), wrap(async (req, res) => {
                 AS tushum,
               COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind = 'expense'), 0)::numeric
                 AS harajat,
+              --  ★ BOSHQA DAROMAD (svet, ijara) foydaga qo'shiladi, savdoga
+              --  emas (izoh: sql/cash.sql, income_items). KPI unga tegmaydi.
               (COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind = 'income'), 0)
+               + COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind = 'other_income'), 0)
                - COALESCE(SUM(p.amount_usd) FILTER (WHERE p.kind IN ('expense', 'cogs')), 0)
               )::numeric AS foyda,
               --  Divident foydadan KEYIN (izoh: sql/cash.sql, is_dividend)
@@ -1680,7 +1707,7 @@ router.get('/report-ops', need(...READ), wrap(async (req, res) => {
   if (pl && (!item || item === 'none'))
     return res.status(400).json({ error: 'Modda kerak' });
   const dir = ['in', 'out'].includes(q.dir) ? q.dir : null;
-  const side = ['customer', 'supplier', 'expense'].includes(q.side) ? q.side : null;
+  const side = ['customer', 'supplier', 'expense', 'income'].includes(q.side) ? q.side : null;
   const tashqi = `(o.from_kind IN ('account', 'worker'))`;
   const { rows } = await db.query(
     `SELECT o.id, o.doc_no, o.op_date, o.pl_month, o.currency, o.amount, o.rate,

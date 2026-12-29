@@ -139,9 +139,13 @@ function draw() {
   //  materiali, savdo bilan bir xil o'qda. «Harajat» kartochkasi ikkalasini
   //  qo'shib turadi — foyda = savdo − (tannarx + harajat).
   const cogs = yig(r => r.kind === 'cogs');
+  //  ★ BOSHQA DAROMAD (izoh: sql/cash.sql, `income_items`): svet, ijara.
+  //  Savdo EMAS — savdo kartochkasi va marja unga tegmaydi, foydaga esa
+  //  qo'shiladi.
+  const oth = yig(r => r.kind === 'other_income');
   $('kIn').innerHTML  = usd(jami(inc)) + '<small> $</small>';
   $('kOut').innerHTML = usd(jami(exp) + jami(cogs)) + '<small> $</small>';
-  $('kPr').innerHTML  = usd(jami(inc) - jami(exp) - jami(cogs)) + '<small> $</small>';
+  $('kPr').innerHTML  = usd(jami(inc) - jami(exp) - jami(cogs) + jami(oth)) + '<small> $</small>';
   //  ★ MARJA = (savdo − tannarx) ÷ savdo (zavod qarori, 2026-11): savdo
   //  yaxshi oyda tannarx ham katta bo'ladi — dollardagi raqam o'zgarishni
   //  ko'rsatmaydi, ulush esa ko'rsatadi. Boshqa foiz chizilmaydi.
@@ -251,7 +255,13 @@ function draw() {
   const yalpi = {};
   ms.forEach(m => yalpi[m] = (inc[m] || 0) - (cogs[m] || 0));
   const foyda = {};
-  ms.forEach(m => foyda[m] = (yalpi[m] || 0) - (exp[m] || 0));
+  ms.forEach(m => foyda[m] = (yalpi[m] || 0) - (exp[m] || 0) + (oth[m] || 0));
+  const othM = [];
+  d.rows.filter(r => r.kind === 'other_income').forEach(r => {
+    let i = othM.find(x => x.id === r.item_id);
+    if (!i) othM.push(i = { id: r.item_id, name: r.item_name, by: {} });
+    i.by[key(r)] = (i.by[key(r)] || 0) + Number(r.amount_usd);
+  });
   //  ★ DIVIDENT FOYDADAN KEYIN (zavod qarori, 2026-11): harajat emas,
   //  foydani taqsimlash. Qolgani — «Qoldiq» (ta'sischi bitta, ya'ni taqsimlanmagan foyda degan qatlam yo'q).
   const div = yig(r => r.kind === 'dividend');
@@ -328,6 +338,12 @@ function draw() {
                     it.by, '', '', it.id == null ? null
                       : { item_id: it.id, sarlavha: it.name })).join('') : '');
       }).join('')}
+      ${othM.length ? qator(`<span class="muted" style="margin-right:6px">${
+          ochiq.has('DAROMAD') ? '&minus;' : '+'}</span><b>Boshqa daromad</b>`,
+        oth, 'asosiy', ` onclick="toggle('DAROMAD')" style="cursor:pointer"`)
+        + (ochiq.has('DAROMAD') ? othM.map(it =>
+            qator(`<span style="padding-left:22px" class="muted">${esc(it.name)}</span>`,
+                  it.by)).join('') : '') : ''}
       ${qator('<b>FOYDA</b>', foyda, 'asosiy natija')}
       ${qator('<span class="muted">− Divident</span>', div)}
       ${invM.map(it => qator(`<span class="muted">− Investitsiya: ${esc(it.name)}</span>`,
@@ -468,7 +484,17 @@ function exportCsv() {
   });
   Object.entries(g).forEach(([k, by]) => push(k, by));
   push('Jami harajat', exp);
-  const f = {}; ms.forEach(m => f[m] = (yf[m] || 0) - (exp[m] || 0));
+  const ot = yig(r => r.kind === 'other_income');
+  const ot2 = {};
+  d.rows.filter(r => r.kind === 'other_income').forEach(r => {
+    (ot2[r.item_name] = ot2[r.item_name] || {})[key(r)] =
+      (ot2[r.item_name][key(r)] || 0) + Number(r.amount_usd);
+  });
+  if (Object.keys(ot2).length) {
+    push('Boshqa daromad', ot);
+    Object.entries(ot2).forEach(([k, by]) => push('  ' + k, by));
+  }
+  const f = {}; ms.forEach(m => f[m] = (yf[m] || 0) - (exp[m] || 0) + (ot[m] || 0));
   push('FOYDA', f);
   const dv = yig(r => r.kind === 'dividend');
   push('Divident', dv);

@@ -16,7 +16,9 @@
 let form = null;
 
 const SIDE_LABEL = { account: 'Kassa', worker: 'Xodim', payable: 'Xodim',
-                     customer: 'Mijoz', supplier: "Ta'minotchi" };
+                     customer: 'Mijoz', supplier: "Ta'minotchi",
+                     //  ★ BOSHQA DAROMAD (izoh: sql/cash.sql) — faqat kassirga
+                     income: 'Boshqa daromad' };
 
 const SIDE_LIST = (kind) => ({
   //  ★ KARTA (izoh: sql/cash.sql): kartadan — ota hisobga yoki asosiy
@@ -39,6 +41,7 @@ const SIDE_LIST = (kind) => ({
   //  qo'yiladi. Qiymati baribir `worker:` — bazada bitta tur, farq
   //  faqat kimni tanlash mumkinligida.
   payable:  (refs.payable   || []).map(w => [`worker:${w.id}`, w.name]),
+  income:   (refs.income    || []).map(i => [`income:${i.id}`, i.name]),
 }[kind] || []);
 
 //  Chiqimning BIRINCHI bosqichi: pul qayerga ketishi mumkin.
@@ -398,7 +401,7 @@ function sidePicker(id, kinds, extra) {
 //  Shakl turiga qarab ikkinchi tomon kim bo'lishi mumkin.
 const FORMS = {
   in:   { t: 'Kirim orderi',  who: 'Kimdan', into: true,
-          kinds: () => isMe() ? ['customer'] : ['customer', 'supplier'] },
+          kinds: () => isMe() ? ['customer'] : ['customer', 'supplier', 'income'] },
   //  ★ CHIQIM IKKI BOSQICH: avval GURUH, keyin uning ichidagi.
   //
   //  Bitta ro'yxatda o'ttizta «Guruh · Modda» qatori turardi va kassir
@@ -632,7 +635,8 @@ function calc() {
                                  : ($('fSide') ? $('fSide').value : ''));
   //  Ta'minotchiga to'lovda ham oy so'raladi: modda saqlanadi va
   //  foyda-zararga o'sha oy bilan tushadi.
-  $('fMonthBox').hidden = !side.startsWith('expense:');
+  //  Boshqa daromadda ham: u qaysi oyning foydasiga tushishi so'raladi.
+  $('fMonthBox').hidden = !(side.startsWith('expense:') || side.startsWith('income:'));
   const a = Number($('fAmt').value) || 0;
   //  Valyuta almashsa kurs ikkala summadan chiqadi va katagi yopiladi:
   //  uchinchi raqamni qo'lda yozish ikki raqamdan biriga zid bo'lardi.
@@ -757,7 +761,8 @@ async function saveOp() {
     ...(kind === 'expense'
       ? { expense_item_id: Number(id), pl_month: $('fMonth').value }
       : supOchiq && modda.startsWith('expense:')
-      ? { expense_item_id: Number(modda.slice(8)), pl_month: $('fMonth').value } : {}),
+      ? { expense_item_id: Number(modda.slice(8)), pl_month: $('fMonth').value }
+      : kind === 'income' ? { pl_month: $('fMonth').value } : {}),
     ...(xodOchiq ? { staff_id: Number($('fStaff').value) } : {}),
     ...(almashish() ? { to_currency: $('fToCur').value,
                         to_amount: $('fToAmt').value } : {}),
