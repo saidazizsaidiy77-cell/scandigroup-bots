@@ -458,8 +458,16 @@ function sortChiz() {
       th.style.cursor = 'pointer';
       th.title = 'Saralash';
       const ok = th.dataset.s === sort;
-      th.innerHTML = th.innerHTML.replace(/\s*[\u2191\u2193]$/, '')
-        + (ok ? (sortDir === 'asc' ? ' \u2191' : ' \u2193') : '');
+      //  Strelka alohida `span` da: eskisi to'liq olib tashlanadi,
+      //  aks holda har qayta chizishda yana bittasi qo'shilardi.
+      th.querySelectorAll('.s-ar, .sort-ok').forEach((x) => x.remove());
+      th.textContent = th.textContent.replace(/[\s\u2191\u2193]+$/, '');
+      if (ok) {
+        const s = document.createElement('span');
+        s.className = 's-ar';
+        s.textContent = sortDir === 'asc' ? ' \u2191' : ' \u2193';
+        th.appendChild(s);
+      }
     });
 }
 
