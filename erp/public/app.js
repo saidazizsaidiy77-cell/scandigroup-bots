@@ -1145,7 +1145,10 @@ const App = (() => {
   //  Hisobot shakli (foyda-zarar, pul oqimi) — qator tartibi o'zi ma'no, `data-nosort`
   const ishlaydi = (table) => table && !table.closest('[data-nosort]')
     && !table.classList.contains('board')
-    && !table.querySelector('thead [onclick]');
+    && !table.querySelector('thead [onclick]')
+    //  `data-s` — sahifa o'zi (serverda) saralaydi: ikkinchi saralash
+    //  ham strelka qo'shib, sarlavhada «↓↓↓↓» to'planib qolardi.
+    && !table.querySelector('thead th[data-s]');
   const sarlavha = (table) => {
     const rows = table.tHead && table.tHead.rows;
     return rows && rows.length ? rows[rows.length - 1] : null;
