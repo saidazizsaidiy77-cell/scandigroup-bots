@@ -5243,6 +5243,71 @@ test('harajat foyda-zarar va pul oqimi hisobotiga tushadi', async () => {
     'bekor qilingani foyda-zarardan chiqadi');
 });
 
+//  ★ BOSHQA DAROMAD (zavod qarori, 2026-12): svetdan foydalanadigan
+//  odam yil oxirida to'laydi. Pul kassaga tushadi, foyda-zararda
+//  «Boshqa daromad» — foydaga qo'shiladi, lekin SAVDO emas: KPI ham,
+//  menejerning tushumi ham uni sanamaydi.
+test('boshqa daromad: kassaga tushadi, foydaga qo\'shiladi, savdo va KPI ga emas', async () => {
+  const kassir = H.api(base, await H.sessionFor('Sinov kassir'));
+  const kassa = (await H.id(`SELECT id FROM cash_accounts WHERE code='MAIN'`)).id;
+  const svet = (await H.id(`SELECT id FROM income_items WHERE name LIKE 'Svet%'`)).id;
+  const qoldiq = async () => Number((await H.id(
+    `SELECT usd FROM v_cash_balance WHERE id = ${kassa}`)).usd);
+  const plOf = async () => (await kassir('GET', '/api/cash/pl?from=2026-03&to=2026-03')).body.rows;
+  const savdo = (rows) => rows.filter(x => x.kind === 'income')
+    .reduce((a, x) => a + Number(x.amount_usd), 0);
+  const yil = new Date().getFullYear();
+  const kpi0 = JSON.stringify((await admin('GET', '/api/kpi?year=' + yil)).body.fakt);
+  const savdo0 = savdo(await plOf());
+  const q0 = await qoldiq();
+
+  //  Kassir ro'yxatda ko'radi
+  const refs = (await kassir('GET', '/api/cash/refs')).body;
+  assert.ok(refs.income.some(i => i.id === svet), 'kassirga daromad moddalari keladi');
+
+  //  Oy majburiy, pul faqat kassaga
+  const asos = { from_kind: 'income', from_id: svet, to_kind: 'account', to_id: kassa,
+                 currency: 'USD', amount: 3200, op_date: '2026-03-28', note: 'svet 2026' };
+  let r = await kassir('POST', '/api/cash/ops', asos);
+  assert.equal(r.status, 400, 'oysiz yozilmaydi');
+  const xodim = (await H.id(`SELECT id FROM workers WHERE active ORDER BY id LIMIT 1`)).id;
+  r = await kassir('POST', '/api/cash/ops', { ...asos, to_kind: 'worker', to_id: xodim, pl_month: '2026-03' });
+  assert.equal(r.status, 400, 'xodimning qo\'liga tushmaydi');
+  r = await kassir('POST', '/api/cash/ops', { ...asos, pl_month: '2026-03' });
+  assert.equal(r.status, 200, r.text);
+
+  //  Kassaga tushdi, lentada moddaning nomi bilan
+  assert.equal(await qoldiq(), q0 + 3200);
+  const op = (await kassir('GET', `/api/cash/ops?q=${r.body.doc_no}&from=2026-03-01&to=2026-03-31`))
+    .body.rows.find(x => x.id === r.body.id);
+  assert.equal(op.from_kind, 'income');
+  assert.ok(/^Svet/.test(op.from_name), op.from_name);
+
+  //  Foyda-zararda — boshqa daromad; savdo o'zgarmadi
+  const pl = await plOf();
+  const d = pl.filter(x => x.kind === 'other_income' && x.item_id === svet);
+  assert.equal(d.length, 1);
+  assert.equal(Number(d[0].amount_usd), 3200);
+  assert.equal(savdo(pl), savdo0, 'savdoga qo\'shilmaydi');
+
+  //  Pul oqimida — kirim, tomoni «income»; katagi o'sha hujjatni ochadi
+  const fl = (await kassir('GET', '/api/cash/flow?from=2026-03&to=2026-03')).body;
+  assert.ok(fl.rows.some(x => x.dir === 'in' && x.side === 'income'
+    && Number(x.amount_usd) === 3200));
+  const ro = (await kassir('GET', '/api/cash/report-ops?basis=flow&month=2026-03&dir=in&side=income')).body;
+  assert.ok(ro.rows.some(x => x.id === r.body.id));
+  assert.equal(ro.jami, 3200);
+
+  //  KPI fakti umuman o'zgarmadi (savdo ham, moliya ham)
+  assert.equal(JSON.stringify((await admin('GET', '/api/kpi?year=' + yil)).body.fakt), kpi0,
+    'KPI boshqa daromadni sanamaydi');
+
+  //  Bekor qilinsa hammasidan chiqadi
+  assert.equal((await kassir('PATCH', '/api/cash/ops/' + r.body.id)).status, 200);
+  assert.equal(await qoldiq(), q0);
+  assert.ok(!(await plOf()).some(x => x.kind === 'other_income' && x.item_id === svet));
+});
+
 //  OMBOR TARIXI: kim qabul qilgani yoziladi va kirim/chiqim bo'yicha
 //  filtrlanadi. Yig'indi esa filtrdan qat'i nazar oraliqning o'zi
 //  haqida gapiradi — «faqat kirim» tanlanganda chiqim nol bo'lib

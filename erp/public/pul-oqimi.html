@@ -65,7 +65,7 @@ const usd = v => (Number(v) || 0).toLocaleString('ru-RU',
 const OY = ['Yan','Fev','Mar','Apr','May','Iyn','Iyl','Avg','Sen','Okt','Noy','Dek'];
 const oyNom = (m) => OY[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(2, 4);
 const SIDE = { customer: 'Mijozlardan', supplier: "Ta'minotchilarga",
-               expense: 'Harajatlar' };
+               expense: 'Harajatlar', income: 'Boshqa daromad' };
 
 const son = (v) => !v ? '<span class="muted">&mdash;</span>'
   : v < 0 ? `<span style="color:var(--bad)">${usd(v)}</span>` : usd(v);
@@ -100,6 +100,12 @@ function draw() {
     return m;
   };
   const kirim = sum(r => r.dir === 'in');
+  //  ★ BOSHQA DAROMAD (svet, ijara) — mijozdan emas: bo'lsa kirim
+  //  tomonlarga bo'linadi, «mijozlardan» degan qatorga qo'shilmaydi.
+  const kirimD = sum(r => r.dir === 'in' && r.side === 'income');
+  const kirimM = sum(r => r.dir === 'in' && r.side === 'customer');
+  const kirimT = sum(r => r.dir === 'in' && r.side === 'supplier');
+  const daromad = Object.keys(kirimD).length > 0;
   const chiqim = sum(r => r.dir === 'out');
   const jami = (m) => Object.values(m).reduce((a, b) => a + b, 0);
   const farq = {}; ms.forEach(m => farq[m] = (kirim[m] || 0) - (chiqim[m] || 0));
@@ -143,7 +149,11 @@ function draw() {
       ${ms.map(m => `<th class="num">${oyNom(m)}</th>`).join('')}
       <th class="num">Jami</th></tr></thead>
     <tbody>
-      ${qator('<b>KIRIM</b> — mijozlardan', kirim, '', { dir: 'in', sarlavha: 'Kirim — mijozlardan' })}
+      ${daromad ? qator('<b>KIRIM</b> — jami', kirim, '')
+          + qator('Mijozlardan', kirimM, undefined, { dir: 'in', side: 'customer', sarlavha: 'Kirim — mijozlardan' })
+          + qator("Ta'minotchidan qaytgan", kirimT, undefined, { dir: 'in', side: 'supplier', sarlavha: "Ta'minotchidan qaytgan" })
+          + qator('Boshqa daromad', kirimD, undefined, { dir: 'in', side: 'income', sarlavha: 'Boshqa daromad' })
+        : qator('<b>KIRIM</b> — mijozlardan', kirim, '', { dir: 'in', sarlavha: 'Kirim — mijozlardan' })}
       <!--  ★ AVVAL JAMI, KEYIN TAFSILOTI. Direktorning savoli «qancha
             chiqdi», keyin esa «nimaga». Ilgari harajat guruhlari
             yuqorida turib, «CHIQIM — jami» ularning ostida qolardi:

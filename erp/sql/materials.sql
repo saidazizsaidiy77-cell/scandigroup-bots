@@ -2012,6 +2012,15 @@ SELECT date_trunc('month', x.doc_on)::date, 'cogs', 'TANNARX', 'Tannarx', -1,
   FROM mat_sales x WHERE x.status = 'ok'
  GROUP BY 1
 UNION ALL
+--  ★ BOSHQA DAROMAD (izoh: sql/cash.sql, `income_items`) — `kind =
+--  'other_income'`: FOYDAGA qo'shiladi, lekin SAVDO emas. `income` ni
+--  o'qiydigan joy (savdo, marja, KPI) uni ko'rmaydi.
+SELECT o.pl_month, 'other_income', 'DAROMAD', 'Boshqa daromad', 50,
+       ii.id, ii.name, SUM(o.amount_usd)::numeric(16,2), COUNT(*)::int, ii.sort
+  FROM cash_ops o JOIN income_items ii ON ii.id = o.from_id
+ WHERE o.status = 'ok' AND o.from_kind = 'income'
+ GROUP BY o.pl_month, ii.id, ii.name, ii.sort
+UNION ALL
 --  Divident `kind = 'dividend'`: harajatga QO'SHILMAYDI, foydadan
 --  keyin ayiriladi (izoh: yuqorida, `is_dividend`). Harajatni o'qiydigan
 --  har joy `kind = 'expense'` ni so'raydi, `<> 'income'` ni emas.

@@ -129,6 +129,9 @@ async function faktlar(yil) {
               )::numeric AS foyda
          FROM v_pl_month
         WHERE pl_month BETWEEN $1::date AND $2::date
+          --  ★ Boshqa daromad (svet, ijara) KPI ga kirmaydi (zavod
+          --  qarori, 2026-12; izoh: sql/cash.sql, income_items).
+          AND kind <> 'other_income'
         GROUP BY 1`, [dan, gacha]),
 
     db.query(

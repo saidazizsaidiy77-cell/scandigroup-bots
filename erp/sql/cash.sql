@@ -368,6 +368,37 @@ ALTER TABLE cash_ops DROP CONSTRAINT IF EXISTS cash_ops_expense_needs;
 ALTER TABLE cash_ops ADD  CONSTRAINT cash_ops_expense_needs CHECK (
   to_kind <> 'expense' OR (expense_item_id IS NOT NULL AND pl_month IS NOT NULL));
 
+--  ★ BOSHQA DAROMAD (zavod qarori, 2026-12). Zavodning svetidan
+--  foydalanadigan odam yil oxirida pul to'laydi — u mijoz emas (savdo
+--  yo'q, qarzi yo'q) va ta'minotchi ham emas. Pul to'g'ridan-to'g'ri
+--  KASSAGA tushadi, tomoni — daromad MODDASI:
+--      income → account,   from_id = income_items.id
+--  Harajat moddalaridan ALOHIDA jadval: harajat ro'yxatlari, oylik
+--  doirasi va `v_expenses` unga umuman tegmaydi.
+--
+--  Foyda-zararda «Boshqa daromad» — FOYDAGA qo'shiladi, lekin SAVDO
+--  emas (`kind = 'other_income'`): savdo KPI si ham, menejerning pul
+--  tushumi ham (`from_kind = 'customer'`) uni sanamaydi.
+--  Faqat kassir yozadi (izoh: modules/cash.js, POST /ops).
+CREATE TABLE IF NOT EXISTS income_items (
+  id     SERIAL PRIMARY KEY,
+  name   TEXT NOT NULL,
+  sort   INT  NOT NULL DEFAULT 100,
+  active BOOLEAN NOT NULL DEFAULT true
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_income_items_name ON income_items(lower(name));
+INSERT INTO income_items (name, sort) VALUES
+  ('Svet (elektr) uchun', 10), ('Ijara', 20), ('Boshqa', 90)
+  ON CONFLICT DO NOTHING;
+
+ALTER TABLE cash_ops DROP CONSTRAINT IF EXISTS cash_ops_from_kind_check;
+ALTER TABLE cash_ops ADD  CONSTRAINT cash_ops_from_kind_check CHECK (from_kind IN
+  ('account', 'worker', 'customer', 'supplier', 'income'));
+ALTER TABLE cash_ops DROP CONSTRAINT IF EXISTS cash_ops_income_needs;
+ALTER TABLE cash_ops ADD  CONSTRAINT cash_ops_income_needs CHECK (
+  from_kind <> 'income' OR (to_kind = 'account' AND pl_month IS NOT NULL
+                            AND expense_item_id IS NULL));
+
 --  ★ KIMNING OYLIGI — TOMON EMAS, ALOHIDA USTUN.
 --
 --  Oylik ta'minotchiga to'lovga o'xshamaydi va aynan shu yerda
@@ -506,7 +537,7 @@ SELECT o.id, o.doc_no, o.op_date, o.from_kind, o.from_id, o.to_kind, o.to_id,
        o.expense_item_id, o.order_id, o.note, o.status, o.created_at,
        --  Kimning oyligi: TOMON emas, alohida ustun (izoh yuqorida).
        o.staff_id, sw.name AS staff_name,
-       COALESCE(fa.name, fw.name, fc.name, fs.name) AS from_name,
+       COALESCE(fa.name, fw.name, fc.name, fs.name, fi.name) AS from_name,
        COALESCE(ta.name, tw.name, tc.name, ts.name, ei.name) AS to_name,
        eg.name  AS expense_group,
        ei.name  AS expense_item,
@@ -518,6 +549,7 @@ SELECT o.id, o.doc_no, o.op_date, o.from_kind, o.from_id, o.to_kind, o.to_id,
   LEFT JOIN workers       fw ON o.from_kind = 'worker'   AND fw.id = o.from_id
   LEFT JOIN customers     fc ON o.from_kind = 'customer' AND fc.id = o.from_id
   LEFT JOIN suppliers     fs ON o.from_kind = 'supplier' AND fs.id = o.from_id
+  LEFT JOIN income_items  fi ON o.from_kind = 'income'   AND fi.id = o.from_id
   LEFT JOIN cash_accounts ta ON o.to_kind   = 'account'  AND ta.id = o.to_id
   LEFT JOIN workers       tw ON o.to_kind   = 'worker'   AND tw.id = o.to_id
   LEFT JOIN customers     tc ON o.to_kind   = 'customer' AND tc.id = o.to_id
